@@ -9,7 +9,8 @@ Legenda:
 
 ## 1. Versione in Production
 
-- `main` = `a2ad7dc548866616d42d72d13b728fbf6034b49d` [V]. Integrazione di Import Engine, quantità P0-c e Idee (da `5438639`) con Fase 1A, P1 e P2.
+- Codice applicativo in Production: commit `a2ad7dc548866616d42d72d13b728fbf6034b49d` [V]. Integrazione di Import Engine, quantità P0-c e Idee (da `5438639`) con Fase 1A, P1 e P2.
+- Il 6/12/2026 `main` ha ricevuto, con avanzamento fast-forward, solo i tre documenti del protocollo condiviso; il codice applicativo è invariato rispetto ad `a2ad7dc` [V].
 - Rilascio del 26/11/2026: avanzamento fast-forward da `5438639`, senza Preview, su decisione della fondatrice [V].
 - Deploy Vercel in Production sul commit `a2ad7dc` [F].
 - Deploy precedente per il rollback: `J9JmVm4Pa` (commit `5438639`) [F].
@@ -47,8 +48,7 @@ Legenda:
 
 ## 4. Repository
 
-- 11 branch remoti [V]: `main`, `claude/integrazione-main-p1-p2`, `claude/amazing-allen-p4rz9q`, `rc/khub-idee-import`, `production-pre-direzione-3`, `production-pre-colori-d3`, `recupero/direzione-3`, `feat/history-remove-aggregate-summary`, `hotfix/sonnet-5-5`, `feat/canonical-ingredients-ci3`, `claude/dreamy-rubin-ysj8o8`.
-- Branch `docs/protocollo-sviluppo` (6/12/2026): contiene solo questi tre documenti; in attesa di integrazione [V].
+- 12 branch remoti [V]: `main`, `docs/protocollo-sviluppo`, `claude/integrazione-main-p1-p2`, `claude/amazing-allen-p4rz9q`, `rc/khub-idee-import`, `production-pre-direzione-3`, `production-pre-colori-d3`, `recupero/direzione-3`, `feat/history-remove-aggregate-summary`, `hotfix/sonnet-5-5`, `feat/canonical-ingredients-ci3`, `claude/dreamy-rubin-ysj8o8`.
 - 10 tag di archivio (`archivio/*`, `production/*`); 210 commit storici tutti raggiungibili [V, 5/12].
 - Nessuna protezione di branch o tag su GitHub [F].
 
@@ -100,7 +100,7 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 
 ## 8. Interventi concordati (in ordine)
 
-1. Definizione del protocollo condiviso (`CLAUDE.md`, `STATO.md`, `DECISIONI.md`) — approvato il 6/12/2026, sul branch `docs/protocollo-sviluppo`, in attesa di integrazione in `main`.
+1. Definizione del protocollo condiviso (`CLAUDE.md`, `STATO.md`, `DECISIONI.md`) — approvato e integrato in `main` il 6/12/2026; operativo.
 2. Correzione dell'architettura della resa e delle porzioni.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio.
 4. Collaudo delle correzioni.
