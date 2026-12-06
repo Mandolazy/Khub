@@ -178,7 +178,7 @@ const SRC = [
   'async function loadFromSupabase()', 'function parseSteps(raw)', 'function getStructuredSteps(legacySteps,stepsV2)',
   // LAB FIX 2B I4: resa dichiarata (caricamento, salvataggio, copie)
   'function targetFromDb(value)', 'function targetForDb(value)', 'function declaredYieldFromRow(row)', 'function copyDeclaredYield(src)', 'function declaredYieldPayload(v)', 'function stepsV2ToLegacyArray(stepsV2)', 'function makeDefaultLab(recipeId,name)', 'function buildValidatedVariantPayload(recipeId,vv)', 'async function saveToSupabase(recipe)',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/const UNITS = \[[^\]]*\];/)[0]]).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/const UNITS = \[[^\]]*\];/)[0]]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 // Impronte prese da main e5d4da5: queste funzioni condivise non devono cambiare.
 const PROTETTE = {
@@ -186,12 +186,12 @@ const PROTETTE = {
   "function resolveKnownProductionConversionFact(normalizedName,unit)": "5b0be8c06a5e4919",
   "function isBetterConversionFact(candidate,current)": "b4fc3d53124be838",
   "function computeFormulationWeights(ingredients,resolveFact)": "f481a42d06c68c3a",
-  "function computeSessionScaling(input)": "ff44a92ee6881ba1",
+  "function computeSessionScaling(input)": "802ead007717da38" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)": "142443edbb06025b",
   "function findMissingProductionConversions(preparedInput)": "ad0ecd9f8e506dce",
   "async function saveIngredientConversion(ingredientName,fromUnit,toUnit,factor,sourceType,sourceDetail)": "e3916db5353173da",
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
-  "function buildSessionSnapshotV1(meta,computed)": "7ea3e2c1642ba7a6",
+  "function buildSessionSnapshotV1(meta,computed)": "db0de0e54c46c7e1" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "async function saveToSupabase(recipe)": "f9dc1d860de4899d",
 };
 

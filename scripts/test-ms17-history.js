@@ -36,7 +36,7 @@ const SRC = [
   'function historyNumberOrNull(v)', 'function buildHistoryRecord(sess)', 'function historyMatchesQuery(record,query)',
   'function historyMatchesPeriod(record,period)', 'function selectHistoryRecords(sessions,filters)',
   'function aggregateHistoryRecords(records)', 'function groupHistoryByPreparation(records)',
-].map(extractFunction).join('\n');
+].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'sessione');
 // Il motore non deve leggere S: lo si passa come oggetto vuoto e "avvelenato".
 const S = new Proxy({}, { get() { throw new Error('il motore dello Storico non deve leggere S'); } });
 const H = new Function('S', SRC + `

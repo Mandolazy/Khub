@@ -199,7 +199,7 @@ const SRC = [
 
 // Impronte prese da main 539487b: queste funzioni non devono cambiare.
 const PROTETTE = {
-  "function computeSessionScaling(input)": "ff44a92ee6881ba1",
+  "function computeSessionScaling(input)": "802ead007717da38" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
   "function buildValidatedVariantPayload(recipeId,vv)": "f4fc64648a86a261",
   "async function saveToSupabase(recipe)": "f9dc1d860de4899d",
@@ -227,7 +227,8 @@ const EXTRA = [
   'function correggibileInPagina(recipe,vv)', 'function programmaFineEvidenzaValidata(variantId)', 'function confrontaNomiIt(a,b)', 'function categoriaVisibile(cat)', 'function categorieUsate()', 'function datalistCategorie(id)', 'function renderRicettaMadreV2(recipe)'];
 const defined = n => new RegExp('function ' + n.replace(/^(async )?function /, '').split('(')[0] + '\\(').test(SRC);
 const SRC_UX = SRC + '\n' + EXTRA.filter(m => !defined(m)).map(extractFunction).join('\n') + '\n' + html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]
-  + '\n' + html.match(/var EVIDENZA_VALIDATA_MS=\d+;/)[0].replace(/\d+/, '30'); // durata ridotta per il test
+  + '\n' + html.match(/var EVIDENZA_VALIDATA_MS=\d+;/)[0].replace(/\d+/, '30') // durata ridotta per il test
+  + require('./_khub-a6-helpers').codiceA6(html, 'target');
 function makeClient2(fetchImpl, opts = {}) {
   const log = { toasts: [] };
   const dom = {};

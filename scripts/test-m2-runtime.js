@@ -41,7 +41,7 @@ const srcR = extractFunction('function R(id)');
 const srcCurLab = extractFunction('function curLab(recipe)');
 const srcBuilder = extractFunction('function costruisciPayloadM2(recipeId, message, classification)');
 // LAB FIX 2C (C6): dipendenze di costruisciPayloadM2 (obiettivo non impostato = null nel payload).
-const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n');
+const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai'); // A6: resa nel contesto AI
 const srcRunM2 = extractFunction('async function runM2(recipeId, message)');
 const srcUid = extractFunction('function uid()');
 

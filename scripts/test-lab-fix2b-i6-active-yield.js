@@ -455,14 +455,14 @@ const text = h => h.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+
     assert.strictEqual((madre.match(/renderActiveYieldSection/g) || []).length, 1, 'solo nella sezione Attive');
     const sha = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
     const expect = {
-      'function computeSessionScaling(input)': 'ff44a92ee6881ba1', 'function resolveKnownProductionConversionFact(normalizedName,unit)': '5b0be8c06a5e4919',
+      'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function resolveKnownProductionConversionFact(normalizedName,unit)': '5b0be8c06a5e4919',
       'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
       // LAB FIX 2C (C4): computeRecipeWeightSummary usa di proposito computeFormulationWeights
       // (pesi senza obiettivo salvato); la parita' con la versione precedente e' verificata
       // in test-lab-fix2c-c4-weight-summary.js. Impronta aggiornata solo per questa funzione.
       'function computeRecipeWeightSummary(recipe,vv)': 'beac67cc93eee93b',
       // Conversioni per nomi equivalenti (approvato): marcatore di gruppo nella conferma; impronta aggiornata solo qui.
-      'async function confirmConversionPreflightStep(rawValue)': '680244a1d503acb7',
+      'async function confirmConversionPreflightStep(rawValue)': '3428a25e5e8c8f12' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
     };
     for (const [m, h] of Object.entries(expect)) assert.strictEqual(sha(extractFunction(m)), h, 'cambiato: ' + m);
     const chat = fs.readFileSync(path.join(ROOT, 'api/chat.js'), 'utf8');

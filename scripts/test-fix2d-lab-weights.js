@@ -402,16 +402,16 @@ const box = (h, cls) => { const m = h.match(new RegExp('class="' + cls + '"[^>]*
 
   await test('D9. codice: motore di Produzione, salvataggio, firme, MichelinAI e gestori esistenti invariati', async () => {
     const PROTETTE = {
-      'function computeSessionScaling(input)': 'ff44a92ee6881ba1', 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
+      'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
       'function buildValidatedVariantPayload(recipeId,vv)': 'f4fc64648a86a261', 'async function saveToSupabase(recipe)': 'f9dc1d860de4899d',
       'async function loadFromSupabase()': '5ed5466018f6c924' /* Integrazione: P0-c (main) + lettura created_at delle L3 (Fase 1A) */, 'function firmaContenutoBozza(v)': '846ec26eda61f09a',
-      'function computeFormulationWeights(ingredients,resolveFact)': 'f481a42d06c68c3a', 'function costruisciPayloadM2(recipeId, message, classification)': '3732983042f6e6d1' /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
-      'async function runM1(recipeId)': '559377c04fe9115e' /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'function onIngQty(recipeId,ingId,val)': '6525a50d6ecda173',
+      'function computeFormulationWeights(ingredients,resolveFact)': 'f481a42d06c68c3a', 'function costruisciPayloadM2(recipeId, message, classification)': '093c5e2ffb4ed346' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
+      'async function runM1(recipeId)': '18d2e78d72977705' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'function onIngQty(recipeId,ingId,val)': '6525a50d6ecda173',
       'function onLabDeclaredYield(recipeId,field,value)': '7bbbd369b9438f26', 'function toggleActiveV2(recipeId,variantId,currentActive)': 'd5278818ecdb15f9',
       'async function confirmValidate()': '84c902e4f4cba6ae', 'function validateLabProductionTarget(field,value)': 'fefbd04eed656496',
       'function computeRecipeWeightSummary(recipe,vv)': 'beac67cc93eee93b', 'function onIngUnit(recipeId,ingId,val)': '9839d1f8237ed53e',
       // Finalizzazione D3: solo il ramo S.uiD3 di "Elimina" (classico identico a main, test-preview-direzione-3 P10).
-      'function renderProdRecipe(recipe)': '65593bb8883e3f3a', 'function computeLabUnitConversion(ing,toUnit,anchor,resolveFact)': 'dbf8adeb56a128a8',
+      'function renderProdRecipe(recipe)': '5ecb973f9aa4a4f4' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function computeLabUnitConversion(ing,toUnit,anchor,resolveFact)': 'dbf8adeb56a128a8',
       'function convertIngredientQty(qty,fromUnit,toUnit,ingredientName,resolveFact)': 'a112b9ab70b1c60c', 'function resolveConfirmedLabConversionFact(normalizedName,unit)': 'abae9dfb0a09fae3', 'async function confirmLabConversion(rawValue)': '5eaca20d0914bdc8', 'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
     };
     for (const [m, h] of Object.entries(PROTETTE)) assert.strictEqual(sha(extractFunction(m)), h, m);

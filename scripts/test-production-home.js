@@ -129,7 +129,7 @@ const CLIENT_SRC = [
   'function syncProductionHomeLoad()', 'function R(id)', 'function canSendToProduction(vv)', 'function findRecipeVariant(recipeId,variantId)',
   'function openMandaInProduzione(recipeId,variantId,target)', 'async function confirmMandaInProduzione()',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0], html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n');
+].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0], html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 const NOW = new Date('2026-10-07T10:00:00.000Z');
 let seq = 0;
@@ -434,12 +434,12 @@ const sha = (x) => crypto.createHash('sha256').update(strip(x)).digest('hex').sl
       // MS17 (motore + UI Storico)
       'function historyNormalizeText(value)': '67ffc5b991c11c92', 'function historyLocalDayKey(iso)': '9b3a7276766a7e49',
       'function historyNormalizePeriod(period)': 'e54809c9f229dbd9', 'function historyNumberOrNull(v)': '87d2134911e0b5b0',
-      'function buildHistoryRecord(sess)': '618865987cac2168', 'function historyMatchesQuery(record,query)': '779fba1d40f8f3e0',
+      'function buildHistoryRecord(sess)': 'a47dd7f175ff12bb' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function historyMatchesQuery(record,query)': '779fba1d40f8f3e0',
       'function historyMatchesPeriod(record,period)': 'ab0399db9b230a23', 'function selectHistoryRecords(sessions,filters)': '67360bfe5b7174bf',
       'function aggregateHistoryRecords(records)': '35bcb68933bb2812', 'function groupHistoryByPreparation(records)': 'cbf3a262b9abd594',
       // FIX 4: riepilogo aggregato rimosso dallo Storico (solo conteggio)
       'function renderStoricoProduzioni()': '2fc3913baaa1562b' /* Fase 1A: selettore Elenco | Per ricetta e filtro Scheda; Elenco invariato */, 'function renderHistoryCount(count)': '0ba29da4e8144370',
-      'function renderHistoryCard(r)': '63d9a2ad82f2b6ff', 'function historyPeriodFromFilters(filters,now)': '212600a2326fe511',
+      'function renderHistoryCard(r)': '06ad8b29f3a823a8' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function historyPeriodFromFilters(filters,now)': '212600a2326fe511',
       // Calcolo Produzione
       'function onVarPortions(recipeId,varId,val)': 'e9611d9a3b9b0279', 'function onVarGpp(recipeId,varId,val)': 'aca83356c53d81e0',
       'function onVarIngQty(recipeId,varId,ingId,val)': '774fc1fd5dcbf680', 'function onVarIngUnit(recipeId,varId,ingId,val)': '641e20b3cd61f9bb',

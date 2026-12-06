@@ -176,7 +176,7 @@ const SRC = [
 ].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/var IMPORT_YIELD_PORTION_ALIASES=\[[^\]]*\];/)[0], 
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
   html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0], html.match(/var LAB_TARGET_PORTIONS_MAX=\d+;/)[0], html.match(/const UNITS = \[[^\]]*\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'import');
 // Gestore REALE del pulsante "Crea Scheda" dell'anteprima, preso da bindEvents.
 function extractSaveHandler() {
   const marker = "if(btnSavePreview)btnSavePreview.addEventListener('click',()=>{";
@@ -210,7 +210,8 @@ function makeClient(fetchImpl, aiReply) {
   // Campi dell'anteprima come li vede il gestore: valori letti dall'HTML reso.
   c.fillDomFromPreview = () => {
     const h = c.renderPreview();
-    for (const id of ['prev-name', 'prev-portions', 'prev-gpp']) { const m = h.match(new RegExp('id="' + id + '" value="([^"]*)"')); dom[id] = { value: m ? m[1] : '' }; }
+    // Come nella pagina vera: un campo che l'anteprima non mostra non esiste (getElementById -> null).
+    for (const id of ['prev-name', 'prev-portions', 'prev-gpp']) { const m = h.match(new RegExp('id="' + id + '" value="([^"]*)"')); if (m) dom[id] = { value: m[1] }; else delete dom[id]; }
     dom['prev-cat'] = { value: (h.match(/id="prev-cat"[^>]*value="([^"]*)"/) || [, ''])[1] };
     return h;
   };
@@ -235,8 +236,8 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     await c.extractRecipe();
     const preview = clone(c.S.loadPreview);
     const h = c.fillDomFromPreview();
-    const shown = [c.dom['prev-portions'].value, c.dom['prev-gpp'].value];
-    for (const [k, v] of Object.entries(edits)) c.dom[k].value = v;
+    const shown = ['prev-portions', 'prev-gpp'].map(id => c.dom[id] ? c.dom[id].value : null);
+    for (const [k, v] of Object.entries(edits)) if (c.dom[k]) c.dom[k].value = v;
     const before = new Set(fake.tables.variants.map(v => v.id));
     c.clickSavePreview(); await tick();
     const nuove = fake.tables.variants.filter(v => !before.has(v.id));
@@ -246,90 +247,97 @@ const tick = () => new Promise(r => setTimeout(r, 30));
   }
   const ai = extra => ({ name: 'Frolla IMPORT', category: 'Dolci', ingredients: ingr, steps: ['Impastare'], ...extra });
 
-  console.log('LAB FIX 2C — C5: importazione senza valori inventati');
+  console.log('LAB FIX 2C — C5 / A6 (R3): importazione senza valori inventati e senza vecchio Obiettivo di Produzione');
+  // A6 (decisione della fondatrice): porzioni e peso per porzione indicati dalla fonte NON
+  // diventano piu' un Obiettivo di Produzione salvato sulla Ricetta (sempre 0/0, chiavi
+  // sempre inviate: mai i default SQL 4/200). L'informazione gastronomica non si perde:
+  // resta nella nota della Bozza ("Dalla fonte: ..."), come gia' l'intervallo di resa.
+  // Nessuna conversione in resa dichiarata.
+  const nota = r => (r.nuove[0] && r.nuove[0].note) || '';
 
-  await test('I1. Porzioni e G/porzione presenti nella fonte: anteprima, salvataggio e rilettura con gli stessi valori', async () => {
-    for (const [p, g, expP, expG] of [[12, 85.5, 12, 85.5], ['12', '85,5', 12, 85.5], [4, 200, 4, 200]]) {
+  await test('I1. Porzioni e G/porzione presenti nella fonte: mostrati in anteprima e conservati nella nota della Bozza; nessun Obiettivo salvato', async () => {
+    for (const [p, g, testo] of [[12, 85.5, 'Dalla fonte: 12 porzioni da 85,5 g'], ['12', '85,5', 'Dalla fonte: 12 porzioni da 85,5 g'], [4, 200, 'Dalla fonte: 4 porzioni da 200 g']]) {
       freshDb();
       const r = await importa(ai({ portionsCount: p, gramsPerPortion: g }));
-      assert.deepStrictEqual(r.shown, [String(expP), String(expG)], p + '/' + g + ' anteprima');
-      assert.deepStrictEqual(r.db, [[expP, expG]], 'DB');
-      assert.deepStrictEqual(r.riletti, [[expP, expG]], 'rilettura');
+      assert.ok(!r.html.includes('id="prev-portions"') && !r.html.includes('id="prev-gpp"'), 'nessun campo del vecchio Obiettivo');
+      assert.ok(r.html.includes('class="import-porzioni-fonte"') && r.html.includes(testo + ' — conservato nella nota della Bozza'), p + '/' + g + ' anteprima');
+      assert.deepStrictEqual(r.db, [[0, 0]], 'DB: nessun Obiettivo');
+      assert.deepStrictEqual(r.riletti, [[0, 0]], 'rilettura');
+      assert.ok(nota(r).includes(testo), 'nota della Bozza: ' + nota(r));
+      assert.ok(!('declared_yield_qty' in r.savedPayload[0]), 'nessuna conversione in resa dichiarata');
     }
   });
 
-  await test('I2. solo Porzioni / solo G/porzione / nessuno: il campo mancante e\' vuoto in anteprima e 0 esplicito nel salvataggio (mai default SQL 4/200)', async () => {
-    for (const [extra, shown, exp] of [
-      [{ portionsCount: 12, gramsPerPortion: null }, ['12', ''], [12, 0]],
-      [{ portionsCount: 12 }, ['12', ''], [12, 0]],
-      [{ portionsCount: null, gramsPerPortion: 85.5 }, ['', '85.5'], [0, 85.5]],
-      [{ gramsPerPortion: '85,5' }, ['', '85.5'], [0, 85.5]],
-      [{ portionsCount: null, gramsPerPortion: null }, ['', ''], [0, 0]],
-      [{}, ['', ''], [0, 0]],
+  await test('I2. solo Porzioni / solo G/porzione / nessuno: nota con il solo dato presente; 0 esplicito nel salvataggio (mai default SQL 4/200)', async () => {
+    for (const [extra, testo] of [
+      [{ portionsCount: 12, gramsPerPortion: null }, 'Dalla fonte: 12 porzioni'],
+      [{ portionsCount: 12 }, 'Dalla fonte: 12 porzioni'],
+      [{ portionsCount: null, gramsPerPortion: 85.5 }, 'Dalla fonte: 85,5 g per porzione'],
+      [{ gramsPerPortion: '85,5' }, 'Dalla fonte: 85,5 g per porzione'],
+      [{ portionsCount: null, gramsPerPortion: null }, null],
+      [{}, null],
     ]) {
       freshDb();
       const r = await importa(ai(extra));
       const k = JSON.stringify(extra);
-      assert.deepStrictEqual(r.shown, shown, k + ' anteprima');
-      assert.deepStrictEqual(r.db, [exp], k + ' DB');
-      assert.deepStrictEqual(r.riletti, [exp], k + ' rilettura');
+      assert.deepStrictEqual(r.db, [[0, 0]], k + ' DB');
+      assert.deepStrictEqual(r.riletti, [[0, 0]], k + ' rilettura');
       assert.ok(r.savedPayload.length === 1 && 'portions_count' in r.savedPayload[0] && 'grams_per_portion' in r.savedPayload[0], 'chiavi sempre inviate');
-      assert.deepStrictEqual([r.savedPayload[0].portions_count, r.savedPayload[0].grams_per_portion], exp, 'payload');
+      assert.deepStrictEqual([r.savedPayload[0].portions_count, r.savedPayload[0].grams_per_portion], [0, 0], 'payload');
+      if (testo) assert.ok(nota(r).endsWith(testo) && !/porzioni da/.test(testo) === !nota(r).includes(' da '), k + ' nota: ' + nota(r));
+      else assert.ok(!nota(r).includes('Dalla fonte'), k + ' nessuna nota inventata');
       assert.deepStrictEqual(fake.inserted.filter(id => r.nuove.some(n => n.id === id)).length, 1, 'riga nuova');
     }
   });
 
-  await test('I3. valori non validi dalla fonte: Porzioni solo intero positivo, G/porzione solo numero positivo; il resto non impostato', async () => {
+  await test('I3. valori non validi dalla fonte: mai nella nota (Porzioni solo intero positivo, G/porzione solo numero positivo); nessun Obiettivo', async () => {
     const CASI = [
-      [{ portionsCount: 12.5, gramsPerPortion: -3 }, [0, 0]], [{ portionsCount: 0, gramsPerPortion: 0 }, [0, 0]], [{ portionsCount: '4 persone', gramsPerPortion: '200 g' }, [0, 0]],
-      [{ portionsCount: 'abc', gramsPerPortion: '' }, [0, 0]], [{ portionsCount: -4, gramsPerPortion: 'Infinity' }, [0, 0]], [{ portionsCount: true, gramsPerPortion: {} }, [0, 0]],
-      [{ portionsCount: [12], gramsPerPortion: [85] }, [0, 0]], [{ portionsCount: '12.0', gramsPerPortion: '0,5' }, [12, 0.5]], [{ portionsCount: 1e12, gramsPerPortion: 85.5 }, [0, 85.5]],
+      [{ portionsCount: 12.5, gramsPerPortion: -3 }, null], [{ portionsCount: 0, gramsPerPortion: 0 }, null], [{ portionsCount: '4 persone', gramsPerPortion: '200 g' }, null],
+      [{ portionsCount: 'abc', gramsPerPortion: '' }, null], [{ portionsCount: -4, gramsPerPortion: 'Infinity' }, null], [{ portionsCount: true, gramsPerPortion: {} }, null],
+      [{ portionsCount: [12], gramsPerPortion: [85] }, null], [{ portionsCount: '12.0', gramsPerPortion: '0,5' }, 'Dalla fonte: 12 porzioni da 0,5 g'], [{ portionsCount: 1e12, gramsPerPortion: 85.5 }, 'Dalla fonte: 85,5 g per porzione'],
     ];
-    for (const [extra, exp] of CASI) {
+    for (const [extra, testo] of CASI) {
       freshDb();
       const r = await importa(ai(extra));
       const k = JSON.stringify(extra);
-      assert.deepStrictEqual([r.preview.portionsCount, r.preview.gramsPerPortion], exp, k + ' anteprima (dati)');
-      assert.deepStrictEqual(r.shown, exp.map(x => x ? String(x) : ''), k + ' anteprima (campi)');
-      assert.deepStrictEqual(r.db, [exp], k + ' DB');
+      assert.deepStrictEqual(r.db, [[0, 0]], k + ' DB');
+      if (testo) assert.ok(nota(r).endsWith(testo), k + ' nota: ' + nota(r));
+      else assert.ok(!nota(r).includes('Dalla fonte') && !r.html.includes('import-porzioni-fonte'), k + ' nessun valore non valido conservato');
     }
   });
 
   await test('I4. fonte con sola resa dichiarata ("30 bignè"): nessun trasferimento in Porzioni o G/porzione; resa dichiarata non toccata', async () => {
     freshDb();
     const r = await importa(ai({ name: 'Bignè IMPORT', yield: '30 bignè', resa: '30 bignè', portionsCount: null, gramsPerPortion: null }));
-    assert.deepStrictEqual(r.shown, ['', '']);
+    assert.deepStrictEqual(r.shown, [null, null], 'A6: nessun campo del vecchio Obiettivo');
     assert.deepStrictEqual(r.db, [[0, 0]]);
+    assert.ok(!(r.nuove[0].note || '').includes('Dalla fonte'), 'nessuna porzione inventata nella nota');
     assert.ok(!('declared_yield_qty' in r.savedPayload[0]) && !('declared_yield_unit' in r.savedPayload[0]), 'resa dichiarata: comportamento esistente invariato (non importata)');
     const prompt = r.c.log.aiRequests[0].messages[0].content;
     assert.ok(/SOLO se la fonte li riporta esplicitamente/.test(prompt) && /usa null/.test(prompt) && /30 bignè/.test(prompt), 'istruzioni all\'AI');
   });
 
-  await test('I5. sotto-ricette con unita\' diverse: nessuna somma come G/porzione, nessun 1 porzione inventato', async () => {
+  await test('I5. sotto-ricette: ognuna conserva nella propria nota solo i propri valori della fonte; nessuna somma, nessun 1 porzione inventato, nessun Obiettivo', async () => {
     freshDb();
     const r = await importa(ai({ portionsCount: 12, gramsPerPortion: 85.5, subRecipes: [
       { name: 'Crema IMPORT', ingredients: [{ name: 'Latte', qty: 0.5, unit: 'l' }, { name: 'Tuorli', qty: 4, unit: 'n' }, { name: 'Zucchero', qty: 150, unit: 'g' }], steps: ['Cuocere'] },
       { name: 'Glassa IMPORT', ingredients: [{ name: 'Zucchero a velo', qty: 200, unit: 'g' }, { name: 'Acqua', qty: 2, unit: 'tbsp' }], steps: [], portionsCount: 6, gramsPerPortion: '20' },
     ] }));
-    const by = name => { const row = r.nuove.find(v => fake.tables.recipes.find(x => x.id === v.recipe_id).name === name); return [row.portions_count, row.grams_per_portion]; };
+    const row = name => r.nuove.find(v => fake.tables.recipes.find(x => x.id === v.recipe_id).name === name);
     assert.strictEqual(r.nuove.length, 3);
-    assert.deepStrictEqual(by('Frolla IMPORT'), [12, 85.5]);
-    assert.deepStrictEqual(by('Crema IMPORT'), [0, 0], 'niente 154,5 g o 1 porzione');
-    assert.deepStrictEqual(by('Glassa IMPORT'), [6, 20], 'valori presenti e validi nella fonte conservati');
-    assert.deepStrictEqual(r.riletti.slice().sort(), [[0, 0], [12, 85.5], [6, 20]].sort());
+    for (const n of ['Frolla IMPORT', 'Crema IMPORT', 'Glassa IMPORT']) assert.deepStrictEqual([row(n).portions_count, row(n).grams_per_portion], [0, 0], n + ': nessun Obiettivo');
+    assert.ok(row('Frolla IMPORT').note.includes('Dalla fonte: 12 porzioni da 85,5 g'));
+    assert.ok(!(row('Crema IMPORT').note || '').includes('Dalla fonte'), 'niente 154,5 g o 1 porzione');
+    assert.ok(row('Glassa IMPORT').note.includes('Dalla fonte: 6 porzioni da 20 g'), 'valori presenti e validi nella fonte conservati nella nota');
+    assert.deepStrictEqual(r.riletti, [[0, 0], [0, 0], [0, 0]]);
   });
 
-  await test('I6. anteprima modificata dallo chef: vuoto = non impostato; valori non validi bloccano il salvataggio con un messaggio', async () => {
+  await test('I6. anteprima: nessun campo del vecchio Obiettivo da modificare; il salvataggio non lo scrive mai', async () => {
     freshDb();
-    let r = await importa(ai({ portionsCount: 12, gramsPerPortion: 85.5 }), { 'prev-portions': '8', 'prev-gpp': '' });
-    assert.deepStrictEqual(r.db, [[8, 0]]);
-    for (const [edits, msg] of [[{ 'prev-portions': '12.5' }, /Porzioni/], [{ 'prev-portions': '0' }, /Porzioni/], [{ 'prev-gpp': '-1' }, /G\/porzione/], [{ 'prev-gpp': 'abc' }, /G\/porzione/]]) {
-      freshDb();
-      r = await importa(ai({ portionsCount: 12, gramsPerPortion: 85.5 }), edits);
-      assert.strictEqual(r.nuove.length, 0, JSON.stringify(edits) + ': nulla salvato');
-      assert.ok(msg.test(r.c.log.toasts.join(' ')), 'messaggio');
-      assert.ok(r.c.S.loadPreview, 'anteprima ancora aperta');
-    }
+    const r = await importa(ai({ portionsCount: 12, gramsPerPortion: 85.5 }), { 'prev-portions': '8', 'prev-gpp': '' });
+    assert.ok(!r.html.includes('id="prev-portions"') && !r.html.includes('id="prev-gpp"'));
+    assert.strictEqual(r.nuove.length, 1, 'salvata');
+    assert.deepStrictEqual(r.db, [[0, 0]], 'valori estranei all\'anteprima ignorati');
   });
 
   await test('I7. importazione in una Scheda esistente: nuova bozza senza valori inventati; Ricetta attiva e altre versioni intatte', async () => {
@@ -341,16 +349,17 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     for (const v of prima) assert.deepStrictEqual([v.portions_count, v.grams_per_portion, v.status, v.active], (({ portions_count, grams_per_portion, status, active }) => [portions_count, grams_per_portion, status, active])(fake.tables.variants.find(x => x.id === v.id)), v.id);
   });
 
-  await test('I8. codice: nessun 4/200 nei percorsi di importazione e nelle istruzioni all\'AI', async () => {
+  await test('I8. codice: nessun 4/200 nei percorsi di importazione e nelle istruzioni all\'AI; nessun campo del vecchio Obiettivo', async () => {
     const code = ['async function extractRecipe()', 'function savePreview()', 'function renderPreview()'].map(extractFunction).join('\n') + SAVE_HANDLER;
     assert.ok(!/\|\|\s*4\b|\|\|\s*200\b/.test(code), 'nessun valore automatico');
     assert.ok(!/reduce\(/.test(extractFunction('function savePreview()')), 'nessuna somma di ingredienti nel salvataggio');
     const prompt = extractFunction('async function extractRecipe()').match(/const PROMPT=`([^`]*)`/)[1];
     assert.ok(!/"portionsCount":\s*\d|"gramsPerPortion":\s*\d/.test(prompt), 'nessun esempio numerico');
-    assert.ok(prompt.includes('"portionsCount":null,"gramsPerPortion":null'));
-    // Campi di testo come nel LAB (C2): un valore non numerico arriva al gestore e viene rifiutato, non letto come vuoto.
+    assert.ok(prompt.includes('"portionsCount":null,"gramsPerPortion":null'), 'porzioni e peso della fonte ancora letti (per la nota)');
     const prev = extractFunction('function renderPreview()');
-    assert.ok(prev.includes('type="text" inputmode="numeric" autocomplete="off" id="prev-portions"') && prev.includes('type="text" inputmode="decimal" autocomplete="off" id="prev-gpp"'));
+    assert.ok(!prev.includes('id="prev-portions"') && !prev.includes('id="prev-gpp"'), 'A6: nessun campo del vecchio Obiettivo');
+    const save = extractFunction('function savePreview()');
+    assert.ok(save.includes("portionsCount:0,gramsPerPortion:0,portionSize:0,portionUnit:'g'") && save.includes('portionsCount:0,gramsPerPortion:0,'), 'A6: mai un Obiettivo salvato');
   });
 
   console.log('');

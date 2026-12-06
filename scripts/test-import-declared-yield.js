@@ -177,7 +177,7 @@ const SRC = [
 ].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/var IMPORT_YIELD_PORTION_ALIASES=\[[^\]]*\];/)[0], 
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
   html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0], html.match(/var LAB_TARGET_PORTIONS_MAX=\d+;/)[0], html.match(/const UNITS = \[[^\]]*\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'import');
 // Gestore REALE del pulsante "Crea Scheda" dell'anteprima, preso da bindEvents.
 function extractSaveHandler() {
   const marker = "if(btnSavePreview)btnSavePreview.addEventListener('click',()=>{";
@@ -200,11 +200,11 @@ const PROTETTE = {
   "function normalizeDeclaredYield(qty,unit)": "3804999344276047",
   "function onLabDeclaredYield(recipeId,field,value)": "7bbbd369b9438f26",
   "async function confirmActiveYieldEdit()": "92f6565ceacf884a",
-  "function computeSessionScaling(input)": "ff44a92ee6881ba1",
+  "function computeSessionScaling(input)": "802ead007717da38" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
-  "function buildSessionSnapshotV1(meta,computed)": "7ea3e2c1642ba7a6",
-  "function costruisciPayloadM2(recipeId, message, classification)": "3732983042f6e6d1" /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
-  "async function runM1(recipeId)": "559377c04fe9115e" /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */,
+  "function buildSessionSnapshotV1(meta,computed)": "db0de0e54c46c7e1" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "function costruisciPayloadM2(recipeId, message, classification)": "093c5e2ffb4ed346" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
+  "async function runM1(recipeId)": "18d2e78d72977705" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */,
   "function importTargetValue(field,value)": "4043252f5e784f70",
   "function validateLabProductionTarget(field,value)": "fefbd04eed656496",
 };

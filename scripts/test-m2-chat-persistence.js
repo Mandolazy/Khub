@@ -131,7 +131,7 @@ const CLIENT_SRC = [
   'function getStructuredSteps(legacySteps,stepsV2)', 'function creaBozzaDaSorgente(recipeId,attiva)',
   // LAB FIX 2B I4: resa dichiarata (caricamento, salvataggio, copie)
   'function targetFromDb(value)', 'function targetForDb(value)', 'function declaredYieldFromRow(row)', 'function copyDeclaredYield(src)', 'function declaredYieldPayload(v)', 'function duplicaVersioneLAB(recipeId)', 'function rendiAttiva(recipeId)', 'function retireVariant(recipeId,variantId)',
-].map(extractFunction).join('\n');
+].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 
 const M2_OK = (prosa) => prosa + '\n===M2_UPDATE===\n{"l2_updates":[],"l2_new":[],"l3_candidates":[],"intention_change":null,"criteria_change":null}';
 

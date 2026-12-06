@@ -178,6 +178,21 @@ function rigaIngredienteAI(i) {
   return '- ' + (i.qty != null ? i.qty : '') + (i.unit || '') + ' ' + (i.name || '');
 }
 
+// A6: resa della Ricetta nel contesto di Consulto e MichelinAI. La resa
+// dichiarata e' il risultato atteso eseguendo correttamente formulazione e
+// procedimento; senza resa dichiarata vale il peso finito teorico. L'unita'
+// e' testo dello chef: trattata come dato (JSON.stringify), mai istruzione.
+function rigaResaAI(resa) {
+  const r = resa && typeof resa === 'object' ? resa : {};
+  const d = r.dichiarata && typeof r.dichiarata === 'object' ? r.dichiarata : null;
+  const q = d && typeof d.qty === 'number' && Number.isFinite(d.qty) && d.qty > 0 ? d.qty : null;
+  const u = d && typeof d.unit === 'string' ? d.unit.slice(0, 40) : '';
+  const t = typeof r.pesoFinitoTeoricoG === 'number' && Number.isFinite(r.pesoFinitoTeoricoG) && r.pesoFinitoTeoricoG > 0 ? r.pesoFinitoTeoricoG : null;
+  const teorico = t !== null ? 'peso finito teorico ' + t + ' g' + (r.stima === true ? ' (stima)' : '') : 'peso finito teorico non calcolabile';
+  if (q !== null && u) return 'Resa dichiarata della Ricetta: ' + q + ' ' + JSON.stringify(u) + ' (' + teorico + ')';
+  return 'Resa dichiarata della Ricetta: non indicata — riferimento: ' + teorico;
+}
+
 function buildM1UserMessage(body) {
   const recipe = body.recipe || {};
   const variant = body.variant || {};
@@ -215,7 +230,7 @@ function buildM1UserMessage(body) {
     'SCHEDA: ' + (recipe.name || 'senza nome') + ' (categoria: ' + (recipe.category || 'n/d') + ')',
     '',
     'BOZZA ATTUALE (Ricetta in LAB):',
-    'Porzioni: ' + (variant.portionsCount != null ? variant.portionsCount : 'n/d') + ' — Grammi/porzione: ' + (variant.gramsPerPortion != null ? variant.gramsPerPortion : 'n/d'),
+    rigaResaAI(variant.resa),
     '',
     'Ingredienti:',
     ingredientsText,
@@ -348,7 +363,7 @@ function buildM2UserMessage(body) {
     'SCHEDA: ' + (recipe.name || 'senza nome') + ' (categoria: ' + (recipe.category || 'n/d') + ')',
     '',
     'BOZZA ATTUALE (Ricetta in LAB):',
-    'Porzioni: ' + (variant.portionsCount != null ? variant.portionsCount : 'n/d') + ' — Grammi/porzione: ' + (variant.gramsPerPortion != null ? variant.gramsPerPortion : 'n/d'),
+    rigaResaAI(variant.resa),
     '',
     'Ingredienti:',
     ingredientsText,

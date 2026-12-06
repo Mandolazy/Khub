@@ -177,7 +177,7 @@ const SRC = [
 ].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/var IMPORT_YIELD_PORTION_ALIASES=\[[^\]]*\];/)[0], 
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
   html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0], html.match(/var LAB_TARGET_PORTIONS_MAX=\d+;/)[0], html.match(/const UNITS = \[[^\]]*\];/)[0], html.match(/const STAFF_ESEMPIO=\[[\s\S]*?\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'import');
 // Gestore REALE del pulsante "Crea Scheda" dell'anteprima, preso da bindEvents.
 function extractSaveHandler() {
   const marker = "if(btnSavePreview)btnSavePreview.addEventListener('click',()=>{";
@@ -407,9 +407,9 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     const PROTETTE = {
       'async function loadFromSupabase()': '5ed5466018f6c924' /* Integrazione: P0-c (main) + lettura created_at delle L3 (Fase 1A) */, 'async function saveToSupabase(recipe)': 'f9dc1d860de4899d',
       // Finalizzazione D3: solo il ramo S.uiD3 di "Elimina" (classico identico a main, test-preview-direzione-3 P10).
-      'function renderProdRecipe(recipe)': '65593bb8883e3f3a', 'function costruisciPayloadM2(recipeId, message, classification)': '3732983042f6e6d1' /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
-      'async function runM1(recipeId)': '559377c04fe9115e' /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
-      'function computeSessionScaling(input)': 'ff44a92ee6881ba1', 'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
+      'function renderProdRecipe(recipe)': '5ecb973f9aa4a4f4' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function costruisciPayloadM2(recipeId, message, classification)': '093c5e2ffb4ed346' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
+      'async function runM1(recipeId)': '18d2e78d72977705' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
+      'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
     };
     for (const [m, h] of Object.entries(PROTETTE)) assert.strictEqual(sha(extractFunction(m)), h, m);
   });

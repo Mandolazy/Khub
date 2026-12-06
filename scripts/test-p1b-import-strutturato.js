@@ -117,14 +117,16 @@ const SP_HTML = pagina(SP, '<article><h1>Ganache al caramello salato</h1><p>Una 
 
   console.log('P1-b — casi osservati nel collaudo (fixture sintetiche)');
 
-  await test('G1. Tiramisù: "10" + "Dosi per:<strong>10</strong><span>persone</span>" -> Resa dichiarata 10 porzioni con citazione; Porzioni (Obiettivo) vuoto e spiegato; nessuna AI', async () => {
+  // A6 (R3, intervento autorizzato): l'anteprima non ha piu' i campi del vecchio Obiettivo di Produzione
+  // (Porzioni, G/porzione); la resa della fonte resta la Resa dichiarata, senza rimandi all'Obiettivo.
+  await test('G1. Tiramisù: "10" + "Dosi per:<strong>10</strong><span>persone</span>" -> Resa dichiarata 10 porzioni con citazione; nessun Obiettivo di Produzione; nessuna AI', async () => {
     const n0 = chiamate.ai.length;
     const { p, err, banda } = await importaLink(GZ_HTML, 'https://ricette.giallozafferano.it/Tiramisu.html');
     assert.strictEqual(err, null); assert.strictEqual(chiamate.ai.length - n0, 0, 'nessuna AI');
     assert.deepStrictEqual([p.declaredYield.qty, p.declaredYield.unit, p.declaredYield.source], ['10', 'porzioni', '10 persone']);
     assert.strictEqual(p.portionsCount, 0, 'Obiettivo di Produzione non inventato');
-    assert.ok(/«10 persone».*Resa dichiarata \(10 porzioni\).*«Porzioni» è l'Obiettivo di Produzione/.test(banda), banda);
-    assert.strictEqual(await ev(() => document.getElementById('prev-portions').value), '', 'campo Porzioni vuoto');
+    assert.ok(/La fonte indica «10 persone»: è riportata come Resa dichiarata \(10 porzioni\)\./.test(banda) && !/Obiettivo/.test(banda), banda);
+    assert.strictEqual(await ev(() => document.getElementById('prev-portions')), null, 'A6: nessun campo Porzioni (vecchio Obiettivo)');
     assert.strictEqual(await ev(() => document.getElementById('prev-yield-qty').value), '10');
     if (prima) { const a = await analizzaPrima(GZ_HTML, 'https://ricette.giallozafferano.it/Tiramisu.html'); assert.deepStrictEqual(a.resa, ['', ''], 'prima: resa persa (numero e unita\' in elementi attaccati)'); }
   });
@@ -174,12 +176,13 @@ const SP_HTML = pagina(SP, '<article><h1>Ganache al caramello salato</h1><p>Una 
     assert.ok(v.declared_yield_qty == null && v.declared_yield_unit == null && Number(v.portions_count || 0) === 0, 'nessuna resa o porzione inventata');
   });
 
-  await test('G3. correzioni dello chef in anteprima conservate: Resa e Porzioni scritte a mano vincono sui dati della fonte', async () => {
+  await test('G3. correzioni dello chef in anteprima conservate: la Resa scritta a mano vince sui dati della fonte; nessun Obiettivo salvato (A6)', async () => {
     await importaLink(GZ_HTML, 'https://ricette.giallozafferano.it/Tiramisu.html');
-    await ev(() => { document.getElementById('prev-yield-qty').value = '12'; document.getElementById('prev-portions').value = '8'; });
+    assert.strictEqual(await ev(() => document.getElementById('prev-portions')), null, 'A6: nessun campo Porzioni');
+    await ev(() => { document.getElementById('prev-yield-qty').value = '12'; });
     await page.click('#btn-save-preview'); await page.waitForFunction(() => S.view === 'ricetta-madre-v2'); await page.waitForTimeout(800);
     const v = await ev(() => { const l = R(S.selectedId).labVersions[0]; return [l.declaredYieldQty, l.declaredYieldUnit, l.portionsCount]; });
-    assert.deepStrictEqual([Number(v[0]), v[1], v[2]], [12, 'porzioni', 8]);
+    assert.deepStrictEqual([Number(v[0]), v[1], v[2]], [12, 'porzioni', 0]);
   });
 
   console.log('P1-b — resa e porzioni');

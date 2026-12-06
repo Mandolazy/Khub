@@ -101,7 +101,7 @@ const CLIENT_SRC = [
   // UX dopo la validazione: azioni verso il LAB nella vista della Ricetta.
   'function curLab(recipe)', 'function bozzaVuota(v)', 'function findDependentsOfVariant(variantId)', 'function prontaRiapribileMotivo(recipe,vv)', 'function correggibileInPagina(recipe,vv)', 'function renderAzioniLabRicetta(recipe,vv)', 'function renderProdRecipe(recipe)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 
 function fixtureRecipes(opts = {}) {
@@ -203,13 +203,15 @@ function makeClient(handler, opts = {}) {
     }
   });
 
-  await test('6. vista Ricetta attiva: peso finito teorico 1.037,6 g, crudo 1.120 g, target dichiarato 1.000 g distinto, % sul crudo', async () => {
+  await test('6. vista Ricetta attiva: peso finito teorico 1.037,6 g, crudo 1.120 g, resa della ricetta (A6: nessun vecchio Obiettivo), % sul crudo', async () => {
     freshDb();
     const c = makeClient(handler);
     c.api.render();
     const h = c.last.html, t = vis(h);
     assert.ok(h.includes('<div class="scale-total rw-finished">1037,6 g</div>') || h.includes('<div class="scale-total rw-finished">1.037,6 g</div>'));
-    assert.ok(/rw-declared">1\.?000 g</.test(h), 'target dichiarato');
+    // A6: l'intestazione mostra la resa della Ricetta, non piu' il vecchio Obiettivo di Produzione (4 x 250 = 1.000 g).
+    assert.ok(!h.includes('rw-declared') && !/rw-portions|rw-gpp/.test(h), 'nessun vecchio Obiettivo nell\'intestazione');
+    assert.ok(h.includes('<div class="scale-label">Resa della ricetta</div>') && h.includes('<div class="scale-total rw-yield">non dichiarata</div>'), 'resa della ricetta');
     assert.ok(/Peso finito teorico: 1\.?037,6 g · peso a crudo 1\.?120 g/.test(t));
     assert.ok(h.includes('% crudo'));
     const pct = [...h.matchAll(/<td class="ing-pct">([^<]*)<\/td>/g)].map(m => m[1]);

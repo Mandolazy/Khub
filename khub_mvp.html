@@ -3563,7 +3563,7 @@ function importNotaPorzioni(raw,fonteResa){
   var dy=importDeclaredYield(raw,fonteResa);
   if(dy.unit!=='porzioni'&&!(dy.range&&dy.range.unit==='porzioni'))return'';
   var q=dy.range?formatQtyDisplay(dy.range.min)+'–'+formatQtyDisplay(dy.range.max):dy.qty;
-  return'La fonte indica «'+dy.source+'»: è riportata come Resa dichiarata ('+q+' porzioni). Il campo «Porzioni» è l\'Obiettivo di Produzione e resta vuoto finché non lo scegli tu.';
+  return'La fonte indica «'+dy.source+'»: è riportata come Resa dichiarata ('+q+' porzioni).';
 }
 // Anteprima dalla ricetta strutturata (stesso formato dell'anteprima AI).
 function importAnteprimaStrutturata(ric,urlPagina){
@@ -3810,9 +3810,9 @@ function savePreview(){
   const ts=Date.now();
 
   const buildLabVersion=note=>({
-    id:rif?rif.variantId:'lv'+ts,label:p.name||'Nuova Scheda',name:p.name||'Nuova Scheda',note:importYieldNote(note,p.declaredYield),originVariantId:null,
+    id:rif?rif.variantId:'lv'+ts,label:p.name||'Nuova Scheda',name:p.name||'Nuova Scheda',note:importPorzioniNota(importYieldNote(note,p.declaredYield),p.portionsCount,p.gramsPerPortion),originVariantId:null,
     ...importYieldFields(p.declaredYieldValue), // resa confermata in anteprima; assente = non impostata
-    portionsCount:importTargetValue('portions',p.portionsCount),gramsPerPortion:importTargetValue('gpp',p.gramsPerPortion),portionSize:importTargetValue('gpp',p.gramsPerPortion),portionUnit:'g',
+    portionsCount:0,gramsPerPortion:0,portionSize:0,portionUnit:'g', // A6: nessun Obiettivo di Produzione salvato sulla Ricetta
     ingredients:p.ingredients.map(i=>({...i,id:rif?i.id:uid()})),
     steps:p.steps||[],mediaUrl:null,videoUrl:null,active:false,
   });
@@ -3824,9 +3824,9 @@ function savePreview(){
     p.subRecipes.forEach((sr,i)=>{
       const srId='r'+(ts+i+1);
       const srLab={
-        id:'lv'+(ts+i+1),label:sr.name||'Bozza 1',note:importYieldNote('Da '+p.name,sr.declaredYield),
+        id:'lv'+(ts+i+1),label:sr.name||'Bozza 1',note:importPorzioniNota(importYieldNote('Da '+p.name,sr.declaredYield),sr.portionsCount,sr.gramsPerPortion),
         ...importYieldFields(sr.declaredYieldValue), // resa propria della sotto-ricetta
-        portionsCount:importTargetValue('portions',sr.portionsCount),gramsPerPortion:importTargetValue('gpp',sr.gramsPerPortion), // FIX 2C (C5): mai somme di ingredienti
+        portionsCount:0,gramsPerPortion:0, // A6: nessun Obiettivo di Produzione; porzioni della fonte nella nota
         ingredients:sr.ingredients.map(x=>({...x,id:uid()})),
         steps:sr.steps||[],mediaUrl:null,videoUrl:null,
       };
@@ -4369,6 +4369,20 @@ function importDeclaredYield(raw,fonte){
   return out;
 }
 // Campi della bozza: solo una resa confermata; assente = chiavi non inviate (NULL).
+// A6 (R3): porzioni e peso per porzione indicati dalla fonte non diventano un
+// obiettivo della Ricetta (il vecchio Obiettivo di Produzione non si salva piu'):
+// l'informazione resta nella nota della Bozza, come gia' l'intervallo di resa
+// della fonte. Nessuna conversione in resa dichiarata.
+function importPorzioniTesto(portions,gpp){
+  var pz=importTargetValue('portions',portions),g=importTargetValue('gpp',gpp);
+  if(!pz&&!g)return'';
+  return'Dalla fonte: '+(pz?pz+' porzioni':'')+(pz&&g?' da '+formatQtyDisplay(g)+' g':'')+(!pz&&g?formatQtyDisplay(g)+' g per porzione':'');
+}
+function importPorzioniNota(note,portions,gpp){
+  var t=importPorzioniTesto(portions,gpp);
+  if(!t)return note;
+  return note?note+' · '+t:t;
+}
 function importYieldFields(value){return value?{declaredYieldQty:value.qty,declaredYieldUnit:value.unit}:{};}
 // Nota della nuova bozza: l'intervallo originale viene conservato, in coda alla nota.
 function importYieldNote(note,dy){
@@ -4425,6 +4439,30 @@ function targetForShare(value){return labTargetIsSet(value)?value:null;}
 // null (il server lo mostra come "n/d"); valori impostati invariati. Solo nel
 // payload per l'AI: snapshot e baseline delle osservazioni L2 restano invariati.
 function targetForAi(value){return labTargetIsSet(value)?value:null;}
+// A6: resa della Ricetta per le letture (elenchi, PDF, intestazione). Il
+// vecchio Obiettivo di Produzione resta salvato ma non viene piu' mostrato.
+// Testo da mostrare sempre con escAttr (l'unita' e' scritta dallo chef).
+function resaRicettaTesto(v){
+  var st=declaredYieldState(v);
+  if(st.status==='valid')return'Resa '+declaredYieldLabel(st.value.qty,st.value.unit);
+  if(st.status==='invalid')return'Resa non valida';
+  return'Resa non dichiarata';
+}
+// Resa per il contesto di Consulto e MichelinAI: la resa dichiarata valida
+// ({qty,unit}) oppure null, e il peso finito teorico in g se calcolabile
+// (stesse regole del motore), con l'indicazione di stima.
+function resaPerAi(v){
+  var st=declaredYieldState(v);
+  // Un problema nel calcolo dei pesi non deve mai bloccare Consulto o MichelinAI:
+  // in quel caso il peso teorico risulta semplicemente non calcolabile.
+  var w={status:'error'};
+  try{w=computeFormulationWeights((v&&v.ingredients)||[]);}catch(e){w={status:'error'};}
+  return{
+    dichiarata:st.status==='valid'?{qty:st.value.qty,unit:st.value.unit}:null,
+    pesoFinitoTeoricoG:w.status==='complete'&&isFinite(w.finished)&&w.finished>0?Math.round(w.finished*10)/10:null,
+    stima:w.status==='complete'&&w.referenceDataUsed.length>0,
+  };
+}
 
 function setLabProductionTarget(recipeId,field,rawValue){
   var v=curLab(R(recipeId));if(!v)return;
@@ -5028,22 +5066,45 @@ function resolveSessionScalingConversionToGrams(unit,conversionFact){
 // fornisce un dato di normalizzazione affidabile, fallisce con lo stesso
 // identico percorso d'errore di un ingrediente normale (nessuna eccezione
 // speciale, nessuna invenzione).
+// A6 (resa di riferimento): input.scala FACOLTATIVO = {target,riferimento,
+// previstoGrammi}. target e riferimento sono quantita' > 0 nella STESSA unita'
+// (gia' ricondotte dal chiamante con equivalenze esatte); riferimento null =
+// peso finito teorico della formulazione. Fattore = target / riferimento
+// (target === riferimento -> esattamente 1). Risultato atteso
+// (targetFinishedTotal, in g) = previstoGrammi se indicato, altrimenti peso
+// teorico x fattore. Con input.scala porzioni e g/porzione sono facoltativi
+// (null). Il peso teorico (baseExpectedFinishedTotal) resta sempre il peso
+// teorico. Senza input.scala il comportamento e' identico a prima.
 function computeSessionScaling(input){
   input=input||{};
   var ingredientsIn=Array.isArray(input.ingredients)?input.ingredients:[];
   var stepsIn=Array.isArray(input.steps)?input.steps:[];
   var targetPortions=input.targetPortions;
   var targetGramsPerPortion=input.targetGramsPerPortion;
+  var scala=input.scala!=null?input.scala:null;
+  var positivo=function(x){return typeof x==='number'&&isFinite(x)&&x>0;};
+  var targetFinishedTotal=null;
 
+  if(scala){
+    if(typeof scala!=='object'||!positivo(scala.target))throw new Error('computeSessionScaling: scala.target deve essere un numero > 0');
+    if(scala.riferimento!=null&&!positivo(scala.riferimento))throw new Error('computeSessionScaling: scala.riferimento deve essere un numero > 0 oppure null');
+    if(scala.previstoGrammi!=null&&!positivo(scala.previstoGrammi))throw new Error('computeSessionScaling: scala.previstoGrammi deve essere un numero > 0');
+    if(scala.riferimento==null&&scala.previstoGrammi==null)throw new Error('computeSessionScaling: con il peso teorico come riferimento il target va espresso in grammi (previstoGrammi)');
+    if(targetPortions!=null&&!positivo(targetPortions))throw new Error('computeSessionScaling: targetPortions deve essere un numero > 0');
+    if(targetGramsPerPortion!=null&&!positivo(targetGramsPerPortion))throw new Error('computeSessionScaling: targetGramsPerPortion deve essere un numero > 0');
+    if(targetPortions==null)targetPortions=null;
+    if(targetGramsPerPortion==null)targetGramsPerPortion=null;
+  }else{
   if(typeof targetPortions!=='number'||!isFinite(targetPortions)||targetPortions<=0){
     throw new Error('computeSessionScaling: targetPortions deve essere un numero > 0');
   }
   if(typeof targetGramsPerPortion!=='number'||!isFinite(targetGramsPerPortion)||targetGramsPerPortion<=0){
     throw new Error('computeSessionScaling: targetGramsPerPortion deve essere un numero > 0');
   }
-  var targetFinishedTotal=targetPortions*targetGramsPerPortion;
+  targetFinishedTotal=targetPortions*targetGramsPerPortion;
   if(!(targetFinishedTotal>0)){
     throw new Error('computeSessionScaling: targetFinishedTotal deve essere > 0');
+  }
   }
   if(ingredientsIn.length===0){
     throw new Error('computeSessionScaling: e\' necessario almeno un ingrediente');
@@ -5141,7 +5202,17 @@ function computeSessionScaling(input){
     throw new Error('computeSessionScaling: baseExpectedFinishedTotal deve essere > 0');
   }
 
-  var scaleFactor=targetFinishedTotal/baseExpectedFinishedTotal;
+  var scaleFactor;
+  if(scala){
+    // Riferimento nella stessa unita' del target; null = peso teorico (in g).
+    scaleFactor=scala.riferimento!=null?scala.target/scala.riferimento:scala.previstoGrammi/baseExpectedFinishedTotal;
+    targetFinishedTotal=scala.previstoGrammi!=null?scala.previstoGrammi:baseExpectedFinishedTotal*scaleFactor;
+    if(!(isFinite(scaleFactor)&&scaleFactor>0)||!(isFinite(targetFinishedTotal)&&targetFinishedTotal>0)){
+      throw new Error('computeSessionScaling: target non valido');
+    }
+  }else{
+    scaleFactor=targetFinishedTotal/baseExpectedFinishedTotal;
+  }
 
   var ingredientsOut=resolved.map(function(x){
     return{
@@ -5215,6 +5286,15 @@ function buildSessionSnapshotV1(meta,computed){
       baseExpectedFinishedTotal:computed.baseExpectedFinishedTotal,
       scaleFactor:computed.scaleFactor,
       normalizationUnit:computed.normalizationUnit,
+      // A6: estensione retrocompatibile (solo Sessioni nuove). richiesta =
+      // l'obiettivo come espresso dallo chef ({modo,qty,unit,portions,gpp});
+      // riferimento = la resa usata per il fattore in quel momento
+      // ({tipo:'resa_dichiarata'|'peso_teorico',qty,unit}). Le Sessioni
+      // precedenti non li hanno e si leggono come prima.
+      ...(meta.richiesta?{richiesta:Object.assign({},meta.richiesta)}:{}),
+      ...(meta.riferimento?{riferimento:meta.riferimento.tipo==='peso_teorico'
+        ?{tipo:'peso_teorico',qty:computed.baseExpectedFinishedTotal,unit:'g'}
+        :Object.assign({},meta.riferimento)}:{}),
     },
     ingredients:computed.ingredients.map(function(ing){
       return{
@@ -5394,12 +5474,23 @@ function findRecipeVariant(recipeId,variantId){
 
 // target (facoltativo, Calcolo rapido): {portions,gpp} numerici con cui
 // precompilare il modale; la conferma resta quella normale.
+// A6: si apre su «Come da ricetta» (fattore 1). target (facoltativo, dal
+// Calcolo rapido): lo stesso obiettivo, nello stesso modo; la conferma resta
+// quella normale.
+function statoTargetIniziale(vv,t){
+  var resa=resaRiferimentoRicetta(vv);
+  var x=t||{};
+  var str=function(v){return v!=null?String(v):'';};
+  return{modo:x.modo||(x.portions!=null||x.gpp!=null?'porzioni':'ricetta'),
+    resaQty:str(x.resaQty),resaUnit:x.resaUnit!=null?String(x.resaUnit):(resa?resa.unit:''),
+    pesoQty:str(x.pesoQty),pesoUnit:x.pesoUnit==='kg'?'kg':'g',
+    portions:str(x.portions),gpp:str(x.gpp)};
+}
 function openMandaInProduzione(recipeId,variantId,target){
-  if(!canSendToProduction(findRecipeVariant(recipeId,variantId))){toast('Solo una Ricetta attiva può essere mandata in produzione.','ti-alert-circle');return;}
-  var t=target||{};
+  var vv=findRecipeVariant(recipeId,variantId);
+  if(!canSendToProduction(vv)){toast('Solo una Ricetta attiva può essere mandata in produzione.','ti-alert-circle');return;}
   if(S.produzioneIntervalli)delete S.produzioneIntervalli[variantId]; // P0-c.1: ogni invio parte senza valori scelti in precedenza (lo storico e' nello snapshot della Sessione)
-  S.pendingMandaInProduzione={recipeId:recipeId,variantId:variantId,
-    portions:t.portions!=null?String(t.portions):'',gpp:t.gpp!=null?String(t.gpp):'',error:null,loading:false};
+  S.pendingMandaInProduzione=Object.assign({recipeId:recipeId,variantId:variantId},statoTargetIniziale(vv,target),{error:null,loading:false});
   render();
 }
 // P0-c: valore scelto per un ingrediente a intervallo (nella formulazione base),
@@ -5415,10 +5506,18 @@ function closeMandaInProduzione(){
   S.pendingMandaInProduzione=null;
   render();
 }
+// Campi dell'obiettivo: scrivere in un campo seleziona il suo modo.
+var TARGET_CAMPO_MODO={portions:'porzioni',gpp:'porzioni',resaQty:'resa',resaUnit:'resa',pesoQty:'peso',pesoUnit:'peso'};
+function aggiornaStatoTarget(stato,field,val){
+  if(field==='modo'){if(['ricetta','resa','peso','porzioni'].indexOf(val)!==-1)stato.modo=val;return;}
+  if(!TARGET_CAMPO_MODO[field])return;
+  stato[field]=val==null?'':String(val);
+  stato.modo=TARGET_CAMPO_MODO[field];
+}
 function onMandaInProduzioneField(field,val){
   var p=S.pendingMandaInProduzione;
   if(!p)return;
-  p[field]=val;
+  aggiornaStatoTarget(p,field,val);
   p.error=null; // il chef sta correggendo: l'errore precedente non è più pertinente
   render();
 }
@@ -5492,6 +5591,111 @@ function resolveKnownProductionConversionFact(normalizedName,unit){
   var known=S.productionConversionFacts[normalizedName+'|'+askUnit+'|g'];
   if(!known)return null;
   return{id:known.id,fromUnit:askUnit,toUnit:'g',factor:known.factor,sourceType:known.sourceType,sourceDetail:known.sourceDetail!=null?known.sourceDetail:null};
+}
+
+// ══ A6 — Obiettivo di una Produzione (e del Calcolo rapido) ══
+// La Ricetta ha formulazione e resa; l'obiettivo vive solo nella Sessione.
+// Resa di riferimento = resa dichiarata valida (quella adottata dallo chef con
+// «Correggi resa»), altrimenti il peso finito teorico. Il fattore si calcola
+// sempre fra quantita' della STESSA grandezza (pezzi con pezzi della stessa
+// unita', volume con volume, peso con peso), con le sole equivalenze metriche
+// esatte: mai pezzi<->porzioni, mai volume<->peso.
+// stato = {modo:'ricetta'|'resa'|'peso'|'porzioni',resaQty,resaUnit,pesoQty,pesoUnit,portions,gpp}
+var TARGET_PESO_UNITA={g:1,kg:1000};
+function resaRiferimentoRicetta(vv){
+  var st=declaredYieldState(vv);
+  if(st.status!=='valid')return null;
+  var cls=classifyYieldUnit(st.value.unit);
+  if(cls.kind==='unsupported')return null;
+  return{qty:st.value.qty,unit:st.value.unit,kind:cls.kind,factor:cls.kind==='mass'?cls.toGrams:cls.kind==='volume'?cls.toMl:1};
+}
+// Unita' ammesse per un target espresso nella grandezza della resa.
+function unitaTargetResa(resa){
+  if(!resa)return[];
+  if(resa.kind==='count')return[resa.unit];
+  return Object.keys(DECLARED_YIELD_MEASURE_UNITS).filter(function(k){return DECLARED_YIELD_MEASURE_UNITS[k].kind===resa.kind;});
+}
+function risolviTargetProduzione(vv,stato){
+  var s=stato||{};
+  var modo=s.modo||'ricetta';
+  var resa=resaRiferimentoRicetta(vv);
+  var rifResa=resa?{tipo:'resa_dichiarata',qty:resa.qty,unit:resa.unit}:null;
+  var rifTeorico={tipo:'peso_teorico'};
+  var num=function(x){var n=parseLocaleNumber(typeof x==='number'?x:String(x==null?'':x).trim());return isFinite(n)&&n>0?n:null;};
+  var esito=function(scala,p,g,richiesta,riferimento){return{ok:true,scala:scala,targetPortions:p,targetGramsPerPortion:g,richiesta:richiesta,riferimento:riferimento};};
+  if(modo==='ricetta'){
+    // Fattore esattamente 1 (stessa quantita' come target e riferimento).
+    if(resa&&resa.kind==='mass'){
+      var gr=resa.qty*resa.factor;
+      return esito({target:gr,riferimento:gr,previstoGrammi:gr},null,null,{modo:'ricetta',qty:resa.qty,unit:resa.unit},rifResa);
+    }
+    return esito({target:1,riferimento:1},null,null,{modo:'ricetta',qty:resa?resa.qty:null,unit:resa?resa.unit:null},rifResa||rifTeorico);
+  }
+  if(modo==='resa'){
+    if(!resa)return{error:'no_yield'};
+    var q=num(s.resaQty);if(q==null)return{error:'invalid_qty'};
+    var u=resa.unit,f=1;
+    if(resa.kind!=='count'){
+      var c=classifyYieldUnit(String(s.resaUnit==null||s.resaUnit===''?resa.unit:s.resaUnit));
+      if(c.kind!==resa.kind)return{error:'invalid_unit'};
+      u=c.unit;f=c.kind==='mass'?c.toGrams:c.toMl;
+    }
+    var t=q*f,scalaR={target:t,riferimento:resa.qty*resa.factor};
+    if(resa.kind==='mass')scalaR.previstoGrammi=t;
+    return esito(scalaR,null,null,{modo:'resa',qty:q,unit:u},rifResa);
+  }
+  if(modo==='peso'){
+    var qp=num(s.pesoQty);if(qp==null)return{error:'invalid_qty'};
+    var up=s.pesoUnit==='kg'?'kg':'g',tp=qp*TARGET_PESO_UNITA[up];
+    if(resa&&resa.kind==='mass')return esito({target:tp,riferimento:resa.qty*resa.factor,previstoGrammi:tp},null,null,{modo:'peso',qty:qp,unit:up},rifResa);
+    return esito({target:tp,riferimento:null,previstoGrammi:tp},null,null,{modo:'peso',qty:qp,unit:up},rifTeorico);
+  }
+  if(modo==='porzioni'){
+    var p=num(s.portions);if(p==null)return{error:'invalid_portions'};
+    var g=num(s.gpp);if(g==null)return{error:'invalid_gpp'};
+    var rq={modo:'porzioni',portions:p,gpp:g};
+    if(resa&&resa.kind==='mass'){var tt=p*g;return esito({target:tt,riferimento:resa.qty*resa.factor,previstoGrammi:tt},p,g,rq,rifResa);}
+    return esito(null,p,g,rq,rifTeorico); // stesso calcolo di prima (porzioni x g sul peso teorico)
+  }
+  return{error:'invalid_mode'};
+}
+function messaggioTargetProduzione(error){
+  if(error==='invalid_portions')return'Inserisci un numero di porzioni valido (maggiore di zero).';
+  if(error==='invalid_gpp')return'Inserisci i grammi finiti per porzione (maggiore di zero).';
+  if(error==='invalid_qty')return'Inserisci una quantità valida (maggiore di zero).';
+  if(error==='invalid_unit')return'Unità non compatibile con la resa della Ricetta.';
+  if(error==='no_yield')return'La Ricetta non ha una resa dichiarata valida.';
+  return'Obiettivo non valido.';
+}
+// Testo dell'obiettivo (da mostrare sempre con escAttr: l'unita' e' testo dello chef).
+function descriviRichiestaProduzione(r){
+  if(!r)return'';
+  if(r.modo==='ricetta')return'Come da ricetta'+(r.qty!=null&&r.unit?' ('+formatQtyDisplay(r.qty)+' '+r.unit+')':'');
+  if(r.modo==='porzioni')return formatQtyDisplay(r.portions)+' porzioni × '+formatQtyDisplay(r.gpp)+' g';
+  return formatQtyDisplay(r.qty)+' '+r.unit;
+}
+// Obiettivo di una Sessione dallo snapshot: la richiesta salvata (Sessioni
+// nuove) oppure, per quelle precedenti, l'etichetta di sempre.
+function obiettivoSessioneLabel(target){
+  var t=target||{};
+  if(t.richiesta)return descriviRichiestaProduzione(t.richiesta);
+  return(t.targetPortions!=null&&t.targetGramsPerPortion!=null)?(t.targetPortions+' porzioni × '+t.targetGramsPerPortion+' g'):'';
+}
+function riferimentoSessioneLabel(target){
+  var r=target&&target.riferimento;
+  if(!r)return'';
+  if(r.tipo==='peso_teorico')return'peso finito teorico'+(r.qty!=null?' '+formatQtyDisplay(Math.round(r.qty*100)/100)+' g':'');
+  return'resa '+formatQtyDisplay(r.qty)+' '+r.unit;
+}
+
+// A6: input del motore per un obiettivo risolto (risolviTargetProduzione):
+// stessa costruzione di sempre + scala, richiesta e riferimento.
+function preparedInputConTarget(recipe,vv,target){
+  var input=buildPreparedInputDaRicettaAttiva(recipe,vv,target.targetPortions,target.targetGramsPerPortion);
+  if(target.scala)input.scala=Object.assign({},target.scala);
+  input.richiesta=Object.assign({},target.richiesta);
+  input.riferimento=Object.assign({},target.riferimento);
+  return input;
 }
 
 function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion){
@@ -5778,27 +5982,18 @@ async function confirmMandaInProduzione(){
   if(!p||p.loading)return;
   if(!canSendToProduction(findRecipeVariant(p.recipeId,p.variantId))){p.error='Questa Ricetta non è più attiva: non può essere mandata in produzione.';render();return;}
 
-  var portions=parseFloat(p.portions);
-  var gpp=parseFloat(p.gpp);
-  if(!p.portions||isNaN(portions)||portions<=0){
-    p.error='Inserisci un numero di porzioni valido (maggiore di zero).';
-    render();return;
-  }
-  if(!p.gpp||isNaN(gpp)||gpp<=0){
-    p.error='Inserisci i grammi finiti per porzione (maggiore di zero).';
-    render();return;
-  }
-
   var recipe=R(p.recipeId);
   var vv=recipe&&recipe.validatedVariants.find(function(v){return v.id===p.variantId;});
   if(!recipe||!vv){
     p.error='Ricetta non trovata. Chiudi e riprova.';
     render();return;
   }
+  var target=risolviTargetProduzione(vv,p);
+  if(!target.ok){p.error=messaggioTargetProduzione(target.error);render();return;}
 
   p.loading=true;p.error=null;render();
 
-  var preparedInput=buildPreparedInputDaRicettaAttiva(recipe,vv,portions,gpp);
+  var preparedInput=preparedInputConTarget(recipe,vv,target);
   // P0-c: prima delle conversioni, le quantita' che la Produzione non puo'
   // inventare: da indicare (bloccano) e intervalli senza valore scelto.
   var daIndicare=preparedInput.ingredients.filter(function(i){return i.qtyKind==='mancante';});
@@ -5818,7 +6013,7 @@ async function confirmMandaInProduzione(){
   if(missing.length>0){
     S.pendingMandaInProduzione=null;
     S.pendingConversionPreflight={
-      recipeId:p.recipeId,variantId:p.variantId,portions:portions,gpp:gpp,
+      recipeId:p.recipeId,variantId:p.variantId,portions:target.targetPortions,gpp:target.targetGramsPerPortion,target:target,
       missing:missing,value:'',error:null,loading:false,finalError:null,
     };
     render();
@@ -5931,7 +6126,7 @@ async function confirmConversionPreflightStep(rawValue){
     render();return;
   }
 
-  var preparedInput=buildPreparedInputDaRicettaAttiva(recipe,vv,pf.portions,pf.gpp);
+  var preparedInput=pf.target&&pf.target.ok?preparedInputConTarget(recipe,vv,pf.target):buildPreparedInputDaRicettaAttiva(recipe,vv,pf.portions,pf.gpp);
   var stillMissing=findMissingProductionConversions(preparedInput);
 
   if(stillMissing.length>0){
@@ -6019,39 +6214,59 @@ function renderConversionPreflightModal(){
   </div>`;
 }
 
+// A6: campi dell'obiettivo, condivisi da «Manda in Produzione» e Calcolo
+// rapido. handler = nome della funzione globale (campo,valore).
+function renderTargetProduzioneFields(vv,stato,handler,prefix){
+  var resa=resaRiferimentoRicetta(vv);
+  var w=computeFormulationWeights(vv.ingredients||[]);
+  var teorico=w.status==='complete'?formatQuickCalcQty(w.finished,'g')+' g'+(w.referenceDataUsed.length?' (stima)':''):'non calcolabile';
+  var inStyle='width:96px;padding:8px 10px;border:1.5px solid var(--border);border-radius:var(--r-md);font-family:inherit;font-size:15px;color:var(--dark);background:var(--white)';
+  var selStyle='padding:8px 6px;border:1.5px solid var(--border);border-radius:var(--r-md);font-family:inherit;font-size:14px;background:var(--white)';
+  var h=function(f,v){return handler+"('"+f+"',"+v+")";};
+  var radio=function(modo,etichetta,corpo){
+    var on=stato.modo===modo;
+    return'<div class="tp-opzione'+(on?' tp-attiva':'')+'" style="border:1.5px solid '+(on?'var(--sage,#3d7a5c)':'var(--border)')+';border-radius:var(--r-md);padding:9px 11px">'
+      +'<label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--dark);cursor:pointer"><input type="radio" name="'+prefix+'-modo" class="tp-modo" value="'+modo+'"'+(on?' checked':'')+' onchange="'+h('modo',"'"+modo+"'")+'"> '+etichetta+'</label>'
+      +(corpo?'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 0 24px">'+corpo+'</div>':'')+'</div>';
+  };
+  var unitaResa=unitaTargetResa(resa);
+  var opzioni=[
+    radio('ricetta','Come da ricetta','<span class="tp-ricetta-info" style="font-size:12px;color:var(--mid)">'+(resa?'Resa '+escAttr(declaredYieldLabel(resa.qty,resa.unit)):'Peso finito teorico '+teorico)+' · quantità invariate</span>'),
+  ];
+  if(resa)opzioni.push(radio('resa','In '+escAttr(resa.kind==='count'?resa.unit:(resa.kind==='mass'?'peso':'volume'))+' (come la resa)',
+    '<input type="text" inputmode="decimal" autocomplete="off" id="'+prefix+'-resa-qty" class="tp-resa-qty" value="'+escAttr(stato.resaQty)+'" placeholder="'+escAttr(formatQtyDisplay(resa.qty))+'" onchange="'+h('resaQty','this.value')+'" style="'+inStyle+'">'
+    +(resa.kind==='count'?'<span class="tp-resa-unit" style="font-size:14px;color:var(--dark)">'+escAttr(resa.unit)+'</span>'
+      :'<select id="'+prefix+'-resa-unit" class="tp-resa-unit" onchange="'+h('resaUnit','this.value')+'" style="'+selStyle+'">'+unitaResa.map(function(u){return'<option value="'+u+'"'+(stato.resaUnit===u?' selected':'')+'>'+u+'</option>';}).join('')+'</select>')));
+  opzioni.push(radio('peso','Peso totale',
+    '<input type="text" inputmode="decimal" autocomplete="off" id="'+prefix+'-peso-qty" class="tp-peso-qty" value="'+escAttr(stato.pesoQty)+'" placeholder="es. 5" onchange="'+h('pesoQty','this.value')+'" style="'+inStyle+'">'
+    +'<select id="'+prefix+'-peso-unit" class="tp-peso-unit" onchange="'+h('pesoUnit','this.value')+'" style="'+selStyle+'"><option value="g"'+(stato.pesoUnit!=='kg'?' selected':'')+'>g</option><option value="kg"'+(stato.pesoUnit==='kg'?' selected':'')+'>kg</option></select>'));
+  opzioni.push(radio('porzioni','Porzioni × peso per porzione',
+    '<input type="text" inputmode="decimal" autocomplete="off" id="'+prefix+'-portions" class="tp-portions" value="'+escAttr(stato.portions)+'" placeholder="porzioni" onchange="'+h('portions','this.value')+'" style="'+inStyle+'">'
+    +'<span style="color:var(--mid)">×</span>'
+    +'<input type="text" inputmode="decimal" autocomplete="off" id="'+prefix+'-gpp" class="tp-gpp" value="'+escAttr(stato.gpp)+'" placeholder="g finiti" onchange="'+h('gpp','this.value')+'" style="'+inStyle+'"><span style="font-size:13px;color:var(--mid)">g</span>'));
+  return'<div class="tp-campi" style="display:flex;flex-direction:column;gap:8px">'+opzioni.join('')+'</div>';
+}
+
 function renderMandaInProduzioneModal(){
   var p=S.pendingMandaInProduzione;
   if(!p)return'';
-  var portionsNum=parseFloat(p.portions);
-  var gppNum=parseFloat(p.gpp);
-  var haveBoth=p.portions&&p.gpp&&!isNaN(portionsNum)&&!isNaN(gppNum)&&portionsNum>0&&gppNum>0;
-  var totale=haveBoth?Math.round(portionsNum*gppNum*100)/100:null;
+  var recM=R(p.recipeId);var vvM=recM&&recM.validatedVariants.find(function(x){return x.id===p.variantId;});
+  if(!vvM)return'';
+  var tgt=risolviTargetProduzione(vvM,p);
+  var riepilogo=tgt.ok?descriviRichiestaProduzione(tgt.richiesta):'—';
   return`
   <div style="position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:200;display:flex;align-items:center;justify-content:center;padding:24px">
-    <div style="background:var(--white);border-radius:var(--r-lg);padding:24px;width:100%;max-width:380px;box-shadow:0 8px 32px rgba(0,0,0,0.18)">
+    <div style="background:var(--white);border-radius:var(--r-lg);padding:24px;width:100%;max-width:420px;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,0.18)">
       <div style="font-size:16px;font-weight:700;color:var(--dark);margin-bottom:6px">Manda in Produzione</div>
-      <div style="font-size:14px;color:var(--mid);margin-bottom:18px">Quanto vuoi produrre?</div>
-      <div style="display:flex;flex-direction:column;gap:14px;margin-bottom:18px">
-        <div>
-          <label style="font-size:12px;font-weight:600;color:var(--mid);display:block;margin-bottom:4px">Porzioni</label>
-          <input type="number" min="1" placeholder="es. 20" value="${p.portions}"
-            style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--r-md);font-family:inherit;font-size:16px;color:var(--dark);outline:none"
-            onchange="onMandaInProduzioneField('portions',this.value)">
-        </div>
-        <div>
-          <label style="font-size:12px;font-weight:600;color:var(--mid);display:block;margin-bottom:4px">Grammi finiti per porzione</label>
-          <input type="number" min="1" placeholder="es. 150" value="${p.gpp}"
-            style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--r-md);font-family:inherit;font-size:16px;color:var(--dark);outline:none"
-            onchange="onMandaInProduzioneField('gpp',this.value)">
-        </div>
-      </div>
+      <div style="font-size:14px;color:var(--mid);margin-bottom:14px">Quanto vuoi produrre?</div>
+      <div style="margin-bottom:18px">${renderTargetProduzioneFields(vvM,p,'onMandaInProduzioneField','manda')}</div>
       ${(function(){
         // P0-c: ingredienti a intervallo della Ricetta Attiva: il valore si sceglie per questa produzione.
         var rec=R(p.recipeId);var vvI=rec&&rec.validatedVariants.find(function(x){return x.id===p.variantId;});
         var intervalli=vvI?vvI.ingredients.filter(function(i){return i.qtyKind==='intervallo';}):[];
         if(!intervalli.length)return'';
         var scelte=(S.produzioneIntervalli&&S.produzioneIntervalli[p.variantId])||{};
-        return'<div class="manda-intervalli" style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px"><div style="font-size:12px;font-weight:600;color:var(--mid)">Quantità da scegliere per questa produzione</div><div style="font-size:12px;color:var(--mid);margin-top:-6px">Il valore è riferito alla formulazione base della Ricetta e viene poi scalato sulle porzioni indicate.</div>'
+        return'<div class="manda-intervalli" style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px"><div style="font-size:12px;font-weight:600;color:var(--mid)">Quantità da scegliere per questa produzione</div><div style="font-size:12px;color:var(--mid);margin-top:-6px">Il valore è riferito alla formulazione base della Ricetta e viene poi scalato sull\'obiettivo indicato.</div>'
           +intervalli.map(function(i){
             return'<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--dark)"><span>'+escAttr(i.name)+' <span style="color:var(--mid)">('+formatQtyDisplay(i.qtyMin)+'–'+formatQtyDisplay(i.qtyMax)+' '+escAttr(i.unit)+')</span></span>'
               +'<input type="text" inputmode="decimal" class="manda-intervallo" data-ing="'+escAttr(i.id)+'" value="'+escAttr(scelte[i.id]!=null?scelte[i.id]:'')+'" placeholder="'+formatQtyDisplay(i.qtyMin)+'–'+formatQtyDisplay(i.qtyMax)+'"'
@@ -6059,7 +6274,7 @@ function renderMandaInProduzioneModal(){
           }).join('')+'</div>';
       })()}
       <div style="background:var(--cream);border-radius:var(--r-md);padding:12px 14px;margin-bottom:18px;font-size:14px;color:var(--dark)">
-        Totale finito: <strong>${haveBoth?totale+' g':'—'}</strong>
+        Obiettivo: <strong class="manda-obiettivo">${escAttr(riepilogo)}</strong>
       </div>
       ${p.error?`<div style="font-size:13px;color:#c0392b;margin-bottom:14px">${escAttr(p.error)}</div>`:''}
       <div style="display:flex;gap:8px">
@@ -6143,7 +6358,7 @@ function renderPendingSessionCard(sess){
   var variantName=recipeInfo.variantName||'';
   var portions=target.targetPortions!=null?target.targetPortions:null;
   var gpp=target.targetGramsPerPortion!=null?target.targetGramsPerPortion:null;
-  var targetLabel=(portions!=null&&gpp!=null)?(portions+' porzioni × '+gpp+' g'):'';
+  var targetLabel=escAttr(obiettivoSessioneLabel(target)); // A6: obiettivo come richiesto (Sessioni nuove) o come prima
   var totaleLabel=formatFinishedTotalLabel(sess.targetFinishedTotal);
   var dataCreazione=sess.createdAt?new Date(sess.createdAt).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
   // Micro-Step 11 (A11.5): bottone disabilitato anche lato UI mentre questa
@@ -6553,7 +6768,7 @@ function renderInProgressSessionCard(sess){
   var variantName=recipeInfo.variantName||'';
   var portions=target.targetPortions!=null?target.targetPortions:null;
   var gpp=target.targetGramsPerPortion!=null?target.targetGramsPerPortion:null;
-  var targetLabel=(portions!=null&&gpp!=null)?(portions+' porzioni × '+gpp+' g'):'';
+  var targetLabel=escAttr(obiettivoSessioneLabel(target)); // A6: obiettivo come richiesto (Sessioni nuove) o come prima
   var totaleLabel=formatFinishedTotalLabel(sess.targetFinishedTotal);
   var dataAvvio=sess.startedAt?new Date(sess.startedAt).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
   return`
@@ -6855,6 +7070,12 @@ function buildHistoryRecord(sess){
     actualYieldUnit:actualUnit,
     absoluteDeviation:absDev,
     percentageDeviation:comparable?absDev/expected*100:null,
+    // A6 (solo informazione): obiettivo della Sessione come richiesto e resa
+    // effettiva riportata alla formulazione originale (effettiva / fattore
+    // di ridimensionamento salvato nello snapshot). Nessun effetto sulla Ricetta.
+    objective:obiettivoSessioneLabel(target)||null,
+    actualForOriginal:(actual!=null&&actualUnit==='g'&&typeof target.scaleFactor==='number'&&isFinite(target.scaleFactor)&&target.scaleFactor>0)?actual/target.scaleFactor:null,
+    scaleFactor:(typeof target.scaleFactor==='number'&&isFinite(target.scaleFactor)&&target.scaleFactor>0)?target.scaleFactor:null,
   };
 }
 
@@ -7062,6 +7283,7 @@ function renderHistoryCount(count){
   return'<div class="ms17-summary-head ms17-summary-count">'+count+(count===1?' produzione':' produzioni')+'</div>';
 }
 
+function formatHistoryFactor(f){return Number(f).toLocaleString('it-IT',{maximumFractionDigits:3});}
 function renderHistoryCard(r){
   var showVariant=historyVariantAddsInfo(r.recipeName,r.variantName);
   var tempi=['<span class="ms17-nowrap">Iniziata '+formatHistoryWhen(r.startedAt)+'</span>'];
@@ -7083,14 +7305,14 @@ function renderHistoryCard(r){
       <div class="ms17-card-time">
         <div class="ms17-label">Completata</div>
         <div class="ms17-card-when">${formatHistoryWhen(r.completedAt)}</div>
-        <div class="ms17-card-sub">${tempi.join(' · ')}</div>
+        <div class="ms17-card-sub">${tempi.join(' · ')}</div>${r.objective?`<div class="ms17-card-sub ms17-card-objective">Obiettivo: ${escAttr(r.objective)}</div>`:''}
       </div>
       <div class="ms17-card-yield">
         <div><div class="ms17-label">Prevista</div><div class="ms17-card-yield-value">${r.expectedYield!=null?formatHistoryQty(r.expectedYield):'—'}</div></div>
         <div class="ms17-card-yield-arrow">→</div>
         ${effettiva}
         ${scost}
-      </div>
+      </div>${r.actualForOriginal!=null?`<div class="ms17-card-sub ms17-card-original">Resa effettiva riportata alla formulazione originale: ${formatHistoryQty(r.actualForOriginal)}${r.scaleFactor!==1?' (produzione '+formatHistoryFactor(r.scaleFactor)+'× la ricetta)':''} · solo informazione</div>`:''}
       <button class="btn btn-outline btn-sm ms17-open" onclick="openHistorySession('${escAttr(r.sessionId)}')">Apri produzione <i class="ti ti-arrow-right"></i></button>
     </div>
   </div>`;
@@ -7617,8 +7839,9 @@ function renderSessioneOperativa(){
       ${sess.startedAt?`<span class="pg-card-meta ms16-production-date">Produzione del ${formatSessionDate(sess.startedAt)}</span>`:''}
     </div>
     <div style="padding:0 22px 18px;display:flex;flex-direction:column;gap:2px">
-      ${portions!=null&&gpp!=null?`<div class="pg-card-target">${portions} porzioni × ${gpp} g</div>`:''}
+      ${obiettivoSessioneLabel(target)?`<div class="pg-card-target session-obiettivo"><span style="color:var(--mid)">Obiettivo di questa produzione:</span> ${escAttr(obiettivoSessioneLabel(target))}</div>`:''}
       <div class="pg-card-total">${totaleLabel}</div>
+      ${riferimentoSessioneLabel(target)?`<div class="pg-card-meta session-riferimento">Riferimento della ricetta al momento della produzione: ${escAttr(riferimentoSessioneLabel(target))}</div>`:''}
     </div>
     <div style="padding:0 22px 8px;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--dpop-grigio-dato)">Ingredienti</div>
     ${avvisoSpunte}
@@ -8047,8 +8270,7 @@ function costruisciPayloadM2(recipeId, message, classification){
       // P0-c.1: stessa rappresentazione di runM1 (q.b., da indicare, intervallo, conversione mancante).
       ingredients:(v.ingredients||[]).map(i=>(i.qtyKind==='certa'||i.qtyKind==='variabile'||i.qtyKind==='mancante'||i.qtyKind==='intervallo')?Object.assign({name:i.name,qty:i.qtyKind==='certa'?i.qty:null,unit:i.unit||'g',qtyKind:i.qtyKind},i.qtyKind==='intervallo'?{qtyMin:i.qtyMin,qtyMax:i.qtyMax}:{}):({name:i.name,qty:i.qty,unit:i.unit})).map((x,n)=>{const o=(v.ingredients||[])[n];return x.qtyKind==='certa'&&o&&typeof computeFormulationWeights==='function'&&computeFormulationWeights([o]).status==='incomplete'?Object.assign({},x,{conversioneGrammi:'da_confermare'}):x;}),
       steps:[...(v.steps||[])],
-      portionsCount:targetForAi(v.portionsCount), // FIX 2C (C6): non impostato = null
-      gramsPerPortion:targetForAi(v.gramsPerPortion),
+      resa:resaPerAi(v), // A6: resa dichiarata (o peso finito teorico), mai il vecchio Obiettivo di Produzione
       note:v.note||'',
     },
     l2:(v.l2Items||[]).map(function(item){
@@ -8682,7 +8904,7 @@ async function runM1(recipeId){
       recipe:{id:recipe.id,name:recipe.name,category:recipe.category},
       // FIX 2C (C6): null solo nel payload per l'AI; lo snapshot (baseline L2) resta invariato.
       // P0-c.1: per l'AI (non per la baseline) anche la conversione in grammi mancante.
-      variant:{id:v.id,ingredients:snapshot.ingredients.map((x,n)=>{const o=(v.ingredients||[])[n];return x.qtyKind==='certa'&&o&&typeof computeFormulationWeights==='function'&&computeFormulationWeights([o]).status==='incomplete'?Object.assign({},x,{conversioneGrammi:'da_confermare'}):x;}),steps:snapshot.steps,portionsCount:targetForAi(snapshot.portionsCount),gramsPerPortion:targetForAi(snapshot.gramsPerPortion),note:snapshot.note},
+      variant:{id:v.id,ingredients:snapshot.ingredients.map((x,n)=>{const o=(v.ingredients||[])[n];return x.qtyKind==='certa'&&o&&typeof computeFormulationWeights==='function'&&computeFormulationWeights([o]).status==='incomplete'?Object.assign({},x,{conversioneGrammi:'da_confermare'}):x;}),steps:snapshot.steps,resa:resaPerAi(v),note:snapshot.note},
       intention:{initial:v.intentionInitial||null,current:v.intentionCurrent||null},
       criteria:{initial:v.criteriaInitial||null,current:v.criteriaCurrent||null},
       l3:(recipe.l3Items||[]).slice(0,20).map(x=>({distilledContent:x.distilledContent,contextConditions:x.contextConditions,knownLimits:x.knownLimits})),
@@ -9536,7 +9758,7 @@ function exportPDF(recipeId,variantId){
       :`<div class="pdf-weights" style="margin-top:12px">Pesi e percentuali non disponibili.</div>`;
   const pesiEsclusi=pesiOk&&esclusiPdf.length?`<div class="pdf-excluded" style="margin-top:4px;font-size:12px;color:#888">Esclusi dai pesi (quantità variabile): ${esclusiPdf.map(n=>escAttr(n)).join(', ')}.</div>`:'';
   const steps=(vv.steps||[]).length?'<h3 style="margin:24px 0 10px">Procedimento</h3><ol>'+vv.steps.map(s=>`<li style="margin-bottom:6px;line-height:1.6">${escAttr(s)}</li>`).join('')+'</ol>':'';
-  const h=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escAttr(recipe.name)} — ${escAttr(vv.name)}</title><style>*{box-sizing:border-box}body{font-family:Georgia,serif;max-width:700px;margin:40px auto;padding:0 20px;color:#222;font-size:14px;line-height:1.6}h1{font-size:24px;margin-bottom:4px;letter-spacing:-0.3px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th{text-align:left;border-bottom:2px solid #333;padding:8px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em}td{padding:6px 6px;border-bottom:1px solid #ddd}tr:last-child td{border-bottom:none}.meta{color:#888;font-size:12px;margin:6px 0 24px}.badge{background:#C85A1E;color:white;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:middle}.steps-list{margin-top:8px;padding-left:20px}.steps-list li{margin-bottom:8px;line-height:1.6}@media print{body{margin:16px;-webkit-print-color-adjust:exact}@page{margin:1.5cm}.badge{-webkit-print-color-adjust:exact}}</style></head><body><h1>${escAttr(recipe.name)}<span class="badge">${escAttr(vv.name)}</span></h1><div class="meta">${vv.validatedAt?'Validata il '+vv.validatedAt:'Bozza in LAB — non ancora validata'}${targetPrintParts(vv.portionsCount,vv.gramsPerPortion)}</div><table><thead><tr><th>Ingrediente</th><th style="text-align:right">Quantità</th><th style="text-align:right">% crudo${stima?' (stima)':''}</th></tr></thead><tbody>${rows}</tbody></table>${pesiRiga}${pesiEsclusi}${steps}<div style="margin-top:40px;font-size:11px;color:#ccc;border-top:1px solid #eee;padding-top:12px">Generato da Khub</div></body></html>`;
+  const h=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escAttr(recipe.name)} — ${escAttr(vv.name)}</title><style>*{box-sizing:border-box}body{font-family:Georgia,serif;max-width:700px;margin:40px auto;padding:0 20px;color:#222;font-size:14px;line-height:1.6}h1{font-size:24px;margin-bottom:4px;letter-spacing:-0.3px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th{text-align:left;border-bottom:2px solid #333;padding:8px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em}td{padding:6px 6px;border-bottom:1px solid #ddd}tr:last-child td{border-bottom:none}.meta{color:#888;font-size:12px;margin:6px 0 24px}.badge{background:#C85A1E;color:white;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:middle}.steps-list{margin-top:8px;padding-left:20px}.steps-list li{margin-bottom:8px;line-height:1.6}@media print{body{margin:16px;-webkit-print-color-adjust:exact}@page{margin:1.5cm}.badge{-webkit-print-color-adjust:exact}}</style></head><body><h1>${escAttr(recipe.name)}<span class="badge">${escAttr(vv.name)}</span></h1><div class="meta">${vv.validatedAt?'Validata il '+vv.validatedAt:'Bozza in LAB — non ancora validata'}${' · '+escAttr(resaRicettaTesto(vv))}</div><table><thead><tr><th>Ingrediente</th><th style="text-align:right">Quantità</th><th style="text-align:right">% crudo${stima?' (stima)':''}</th></tr></thead><tbody>${rows}</tbody></table>${pesiRiga}${pesiEsclusi}${steps}<div style="margin-top:40px;font-size:11px;color:#ccc;border-top:1px solid #eee;padding-top:12px">Generato da Khub</div></body></html>`;
   const w=window.open('','_blank');
   if(!w){toast('Popup bloccato — consenti i popup per questo sito','ti-alert-circle');return;}
   w.document.write(h);
@@ -9935,7 +10157,7 @@ function renderRicettaMadreV2(recipe){
       return `<div class="si-riga">
         <button class="si-riga-apri" onclick="S.view='recipe';S.mode='produzione';S.selectedVariantId='${v.id}';render()">
           <span class="si-riga-nome">${escAttr(v.name)}</span>
-          <span class="si-riga-sub">${targetSummaryShort(v.portionsCount,v.gramsPerPortion)} · dal ${v.validatedAt}</span>
+          <span class="si-riga-sub">${escAttr(resaRicettaTesto(v))} · dal ${v.validatedAt}</span>
         </button>
         <div class="si-riga-azioni">
           <button class="si-riga-btn" onclick="S.rmv2AttivaEspansa['${v.id}']=!S.rmv2AttivaEspansa['${v.id}'];render()">${espansa?'Chiudi':'Contenuto'}</button>
@@ -10314,11 +10536,8 @@ function renderPreview(){
           :`<input class="form-input" id="prev-cat" type="text" list="prev-categorie" maxlength="${CATEGORIA_MAX_LENGTH}" autocomplete="off" placeholder="Nessuna (facoltativa)" value="${escAttr(categoriaVisibile(p.category))}">${datalistCategorie('prev-categorie')}`}
       </div>
     </div>
-    <div class="form-row" style="margin-bottom:16px">
-      <div class="form-group"><label class="form-label">Porzioni</label><input class="form-input" type="text" inputmode="numeric" autocomplete="off" id="prev-portions" value="${labTargetInputValue(p.portionsCount)}"></div>
-      <div class="form-group"><label class="form-label">G/Porzione</label><input class="form-input" type="text" inputmode="decimal" autocomplete="off" id="prev-gpp" value="${labTargetInputValue(p.gramsPerPortion)}"></div>
-    </div>
-    ${renderImportYieldFields(p.declaredYield,'prev-yield','Resa dichiarata · quanto produce la ricetta (non è l\'Obiettivo di Produzione)')}
+    ${importPorzioniTesto(p.portionsCount,p.gramsPerPortion)?`<div class="import-porzioni-fonte" style="font-size:12px;color:var(--mid);margin:-6px 0 12px">${escAttr(importPorzioniTesto(p.portionsCount,p.gramsPerPortion))} — conservato nella nota della Bozza. Per usarlo come resa, indicalo nella Resa dichiarata.</div>`:''}
+    ${renderImportYieldFields(p.declaredYield,'prev-yield','Resa dichiarata · quanto produce la ricetta')}
     <div class="card-label"><i class="ti ti-list-details"></i> Ingredienti (${p.ingredients.length})</div>
     ${p.ingredients.map((ing,idx)=>`
     <div class="preview-ing-row">
@@ -10644,7 +10863,7 @@ function renderLabRecipe(recipe){
         const isRetired=vv.status==='retired';
         return `<div class="variant-card ${isActive?'production':''}">
           <div class="vc-dot ${isActive?'production':'validated'}"></div>
-          <div style="flex:1"><div class="vc-name">${escAttr(vv.name)}</div><div class="vc-meta">${targetSummaryShort(vv.portionsCount,vv.gramsPerPortion)} · ${vv.validatedAt}</div></div>
+          <div style="flex:1"><div class="vc-name">${escAttr(vv.name)}</div><div class="vc-meta">${escAttr(resaRicettaTesto(vv))} · ${vv.validatedAt}</div></div>
           ${isActive?'<span class="vc-prod-badge">Attiva</span>':isRetired?'<span class="vc-prod-badge" style="color:var(--light)">Archiviata</span>':'<span class="vc-prod-badge validated">Pronta</span>'}
           <button onclick="deleteVariant('${recipe.id}','${vv.id}')" title="Elimina" style="background:none;border:none;cursor:pointer;color:var(--light);font-size:13px;padding:4px;transition:color 0.12s" onmouseover="this.style.color='#c0392b'" onmouseout="this.style.color='var(--light)'"><i class="ti ti-trash"></i></button>
         </div>`;
@@ -10836,16 +11055,28 @@ function parseQuickCalcNumber(text){
 // Puro: nessuna lettura di S, nessuna scrittura. Esito:
 // {ok:true,portions,gpp,result} | {error:'invalid_portions'|'invalid_gpp'}
 // | {error:'missing_conversions',missing,portions,gpp} | {error:'scaling',message}
+// A6: il terzo argomento puo' essere lo stato dell'obiettivo (stesso di
+// «Manda in Produzione»); con (porzioni,g/porzione) come testo resta il
+// calcolo di prima.
 function computeQuickCalc(recipe,vv,portionsText,gppText){
-  var portions=parseQuickCalcNumber(portionsText);
-  if(portions==null)return{error:'invalid_portions'};
-  var gpp=parseQuickCalcNumber(gppText);
-  if(gpp==null)return{error:'invalid_gpp'};
-  var input=buildPreparedInputDaRicettaAttiva(recipe,vv,portions,gpp);
+  var stato=portionsText&&typeof portionsText==='object'?portionsText:null;
+  var target,portions,gpp;
+  if(stato){
+    target=risolviTargetProduzione(vv,stato);
+    if(!target.ok)return{error:target.error};
+    portions=target.targetPortions;gpp=target.targetGramsPerPortion;
+  }else{
+    portions=parseQuickCalcNumber(portionsText);
+    if(portions==null)return{error:'invalid_portions'};
+    gpp=parseQuickCalcNumber(gppText);
+    if(gpp==null)return{error:'invalid_gpp'};
+    target=risolviTargetProduzione(vv,{modo:'porzioni',portions:portions,gpp:gpp});
+  }
+  var input=preparedInputConTarget(recipe,vv,target);
   var missing=findMissingProductionConversions(input);
-  if(missing.length)return{error:'missing_conversions',missing:missing,portions:portions,gpp:gpp};
+  if(missing.length)return{error:'missing_conversions',missing:missing,portions:portions,gpp:gpp,target:target};
   try{
-    return{ok:true,portions:portions,gpp:gpp,result:computeSessionScaling(input)};
+    return{ok:true,portions:portions,gpp:gpp,target:target,result:computeSessionScaling(input)};
   }catch(e){
     return{error:'scaling',message:(e&&e.message)||'Calcolo non riuscito'};
   }
@@ -10861,11 +11092,9 @@ function formatQuickCalcQty(qty,unit){
 function openQuickCalc(recipeId,variantId){
   var vv=findRecipeVariant(recipeId,variantId);
   if(!canSendToProduction(vv)){toast('Il Calcolo rapido è disponibile solo per una Ricetta attiva.','ti-alert-circle');return;}
-  // Riparte SEMPRE dai valori salvati della Ricetta attiva (solo letti).
-  // LAB FIX 2C (C4): precompila solo i valori impostati; gli altri restano vuoti.
-  S.quickCalc={recipeId:recipeId,variantId:variantId,
-    portions:labTargetIsSet(vv.portionsCount)?String(vv.portionsCount):'',
-    gpp:labTargetIsSet(vv.gramsPerPortion)?String(vv.gramsPerPortion):''};
+  // A6: parte SEMPRE da «Come da ricetta» (fattore 1); il vecchio Obiettivo
+  // di Produzione salvato non viene piu' letto.
+  S.quickCalc=Object.assign({recipeId:recipeId,variantId:variantId},statoTargetIniziale(vv,null));
   render();
 }
 function closeQuickCalc(){
@@ -10873,8 +11102,8 @@ function closeQuickCalc(){
   render();
 }
 function onQuickCalcInput(field,value){
-  if(!S.quickCalc||(field!=='portions'&&field!=='gpp'))return;
-  S.quickCalc[field]=String(value==null?'':value);
+  if(!S.quickCalc||(field!=='modo'&&!TARGET_CAMPO_MODO[field]))return;
+  aggiornaStatoTarget(S.quickCalc,field,value);
   // FIX 2C-R1: campi gia' modificati dallo chef (assente = nessuno).
   (S.quickCalc.touched||(S.quickCalc.touched={}))[field]=true;
   render();
@@ -10892,37 +11121,43 @@ function openQuickCalcConversions(){
   var q=S.quickCalc;if(!q)return;
   var recipe=R(q.recipeId),vv=findRecipeVariant(q.recipeId,q.variantId);
   if(!recipe||!vv)return;
-  var c=computeQuickCalc(recipe,vv,q.portions,q.gpp);
+  var c=computeQuickCalc(recipe,vv,q);
   if(c.error!=='missing_conversions')return;
-  S.pendingConversionPreflight={recipeId:q.recipeId,variantId:q.variantId,portions:c.portions,gpp:c.gpp,
+  S.pendingConversionPreflight={recipeId:q.recipeId,variantId:q.variantId,portions:c.portions,gpp:c.gpp,target:c.target,
     missing:c.missing,value:'',error:null,loading:false,finalError:null,purpose:'quickcalc'};
   render();
 }
 // Manda in Produzione dal calcolatore: apre il modale ESISTENTE precompilato.
 function sendQuickCalcToProduction(){
   var q=S.quickCalc;if(!q)return;
-  var portions=parseQuickCalcNumber(q.portions),gpp=parseQuickCalcNumber(q.gpp);
-  if(portions==null||gpp==null){toast('Inserisci porzioni e grammi per porzione validi.','ti-alert-circle');return;}
-  openMandaInProduzione(q.recipeId,q.variantId,{portions:portions,gpp:gpp});
+  var vv=findRecipeVariant(q.recipeId,q.variantId);
+  var t=vv?risolviTargetProduzione(vv,q):{error:'invalid_mode'};
+  if(!t.ok){toast(messaggioTargetProduzione(t.error),'ti-alert-circle');return;}
+  // Stesso obiettivo, nello stesso modo: stesso risultato in Produzione.
+  openMandaInProduzione(q.recipeId,q.variantId,{modo:q.modo,resaQty:q.resaQty,resaUnit:q.resaUnit,pesoQty:q.pesoQty,pesoUnit:q.pesoUnit,portions:q.portions,gpp:q.gpp});
 }
 
 function renderQuickCalcPanel(recipe,vv){
   var q=S.quickCalc;
-  var c=computeQuickCalc(recipe,vv,q.portions,q.gpp);
+  var c=computeQuickCalc(recipe,vv,q);
   var aR=escAttr(recipe.id),aV=escAttr(vv.id);
-  var inputStyle='width:110px;background:var(--cream);border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;font-family:inherit;font-size:15px;color:var(--dark)';
   var body;
-  if(c.error==='invalid_portions'||c.error==='invalid_gpp'){
+  if(c.error==='invalid_portions'||c.error==='invalid_gpp'||c.error==='invalid_qty'||c.error==='invalid_unit'||c.error==='no_yield'){
     // FIX 2C-R1: errore solo per un campo non valido gia' modificato dallo chef
     // (o con testo non valido); campi vuoti mai toccati = suggerimento neutro.
     var touched=q.touched||{};
     var bad=function(f){var raw=String(q[f]==null?'':q[f]);return parseQuickCalcNumber(raw)==null&&(touched[f]===true||raw.trim()!=='');};
     var errori=[];
-    if(bad('portions'))errori.push('Inserisci un numero di porzioni maggiore di zero.');
-    if(bad('gpp'))errori.push('Inserisci i grammi finiti per porzione (maggiore di zero).');
+    if(q.modo==='porzioni'){
+      if(bad('portions'))errori.push('Inserisci un numero di porzioni maggiore di zero.');
+      if(bad('gpp'))errori.push('Inserisci i grammi finiti per porzione (maggiore di zero).');
+    }else{
+      var campo=q.modo==='resa'?'resaQty':'pesoQty';
+      if(bad(campo)||c.error==='invalid_unit'||c.error==='no_yield')errori.push(messaggioTargetProduzione(c.error));
+    }
     body=errori.length
-      ?`<div class="qc-error" style="font-size:13px;color:#c0392b">${errori.join('<br>')}</div>`
-      :`<div class="qc-hint" style="font-size:13px;color:var(--mid)">Inserisci porzioni e grammi per porzione per calcolare.</div>`;
+      ?`<div class="qc-error" style="font-size:13px;color:#c0392b">${errori.map(escAttr).join('<br>')}</div>`
+      :`<div class="qc-hint" style="font-size:13px;color:var(--mid)">${q.modo==='porzioni'?'Inserisci porzioni e grammi per porzione per calcolare.':'Indica la quantità per calcolare.'}</div>`;
   }else if(c.error==='missing_conversions'){
     body=`<div class="qc-missing" style="font-size:13px;color:var(--dark);display:flex;flex-direction:column;gap:6px">
       <div>Per calcolare servono le conversioni in grammi di:</div>
@@ -10933,7 +11168,7 @@ function renderQuickCalcPanel(recipe,vv){
     body=`<div class="qc-error" style="font-size:13px;color:#c0392b">${escAttr(c.message)}</div>`;
   }else{
     var r=c.result;
-    body=`<div class="qc-total" style="font-size:14px;color:var(--dark)">Prodotto finito: <strong>${formatQuickCalcQty(r.targetFinishedTotal,'g')} g</strong> <span style="color:var(--mid);font-size:12px">(${formatQuickCalcQty(c.portions,'n')} porz. × ${formatQuickCalcQty(c.gpp,'g')} g)</span></div>
+    body=`<div class="qc-total" style="font-size:14px;color:var(--dark)">Obiettivo: <strong class="qc-obiettivo">${escAttr(descriviRichiestaProduzione(c.target.richiesta))}</strong> <span style="color:var(--mid);font-size:12px">· risultato atteso ${formatQuickCalcQty(r.targetFinishedTotal,'g')} g · ${formatQuickCalcQty(r.scaleFactor,'n')}× la ricetta</span></div>
     <table class="ing-table qc-table">
       <thead><tr><th>Ingrediente</th><th>Quantità a crudo · temporanee, non salvate</th><th>Unità</th></tr></thead>
       <tbody>${r.ingredients.map(function(i){
@@ -10943,12 +11178,7 @@ function renderQuickCalcPanel(recipe,vv){
   }
   return`<div class="card qc-panel" id="quick-calc">
     <div class="card-label" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span><i class="ti ti-calculator"></i> Calcolo rapido</span><span style="font-size:11px;color:var(--mid);text-transform:none;letter-spacing:0">Temporaneo: la Ricetta attiva non viene modificata</span></div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-      <label style="font-size:12px;color:var(--mid);display:flex;flex-direction:column;gap:4px">Porzioni
-        <input id="quick-calc-portions" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(q.portions)}" oninput="onQuickCalcInput('portions',this.value)" style="${inputStyle}"></label>
-      <label style="font-size:12px;color:var(--mid);display:flex;flex-direction:column;gap:4px">G/porzione finiti
-        <input id="quick-calc-gpp" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(q.gpp)}" oninput="onQuickCalcInput('gpp',this.value)" style="${inputStyle}"></label>
-    </div>
+    <div style="margin-bottom:12px">${renderTargetProduzioneFields(vv,q,'onQuickCalcInput','quick-calc')}</div>
     <div style="display:flex;flex-direction:column;gap:10px">${body}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
       ${c.ok?`<button class="btn btn-sm" id="qc-send" style="background:var(--sage,#3d7a5c);color:#fff;border:none" onclick="sendQuickCalcToProduction()"><i class="ti ti-chef-hat"></i> Manda in Produzione</button>`:''}
@@ -11007,7 +11237,7 @@ function renderProdRecipe(recipe){
   const hasYieldProd=vv.ingredients.some(i=>i.estimatedYieldPct!=null);
   // Pesi della formulazione salvata dal motore delle Sessioni (conversioni + rese).
   const pesi=computeRecipeWeightSummary(recipe,vv);
-  const targetDichiarato=cnum(vv.portionsCount)*cnum(vv.gramsPerPortion);
+  const resaSt=declaredYieldState(vv);
   return `
   <div class="prod-header">
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
@@ -11023,22 +11253,15 @@ function renderProdRecipe(recipe){
     </div>
     <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
       <div class="scale-box">
-        <div class="scale-label">Porzioni</div>
-        <div class="scale-total rw-portions">${targetDisplay(vv.portionsCount)}</div>
-      </div>
-      <div class="scale-box">
-        <div class="scale-label">${hasYieldProd?'G/Porz. finiti':'G/Porzione'}</div>
-        <div class="scale-total rw-gpp">${targetDisplay(vv.gramsPerPortion)}</div>
-      </div>
-      <div class="scale-box">
-        <div class="scale-label">Target dichiarato</div>
-        <div class="scale-total rw-declared">${labTargetIsSet(vv.portionsCount)&&labTargetIsSet(vv.gramsPerPortion)?formatQuickCalcQty(targetDichiarato,'g')+' g':'—'}</div>
+        <div class="scale-label">Resa della ricetta</div>
+        <div class="scale-total rw-yield">${resaSt.status==='valid'?escAttr(declaredYieldLabel(resaSt.value.qty,resaSt.value.unit)):resaSt.status==='invalid'?'non valida':'non dichiarata'}</div>
       </div>
       <div class="scale-box">
         <div class="scale-label">Peso finito teorico</div>
         <div class="scale-total rw-finished">${pesi.status==='complete'?formatQuickCalcQty(pesi.finished,'g')+' g'+(pesi.referenceDataUsed.length?' <span class="rw-estimate" style="font-size:12px;font-weight:400">(stima)</span>':''):'incompleto'}</div>
       </div>
     </div>
+    <div class="rw-obiettivo-nota" style="font-size:12px;margin-top:8px;opacity:0.85">Resa e peso della ricetta originale. L'obiettivo di ogni produzione si sceglie in «Manda in Produzione»${resaSt.status==='valid'?'':': senza resa dichiarata vale come riferimento il peso finito teorico'}.</div>
     <div class="header-actions">
       ${canSendToProduction(vv)?`<button class="btn btn-sm" style="background:var(--sage,#3d7a5c);color:#fff;border:none" onclick="openMandaInProduzione('${recipe.id}','${vv.id}')" title="Crea una Sessione di Produzione"><i class="ti ti-chef-hat"></i> Manda in Produzione</button>`:''}
       ${canSendToProduction(vv)?`<button class="btn btn-ghost btn-sm" id="btn-quick-calc" onclick="openQuickCalc('${recipe.id}','${vv.id}')" title="Calcola le quantità per un altro target senza modificare la Ricetta"><i class="ti ti-calculator"></i> Calcolo rapido</button>`:''}
@@ -11107,7 +11330,7 @@ function renderProdRecipe(recipe){
         return `
       <div class="variant-card" onclick="S.selectedVariantId='${v2.id}';render()">
         <div class="vc-dot ${isActive2?'production':'validated'}"></div>
-        <div style="flex:1"><div class="vc-name">${v2.name}</div><div class="vc-meta">${targetSummaryShort(v2.portionsCount,v2.gramsPerPortion)}</div></div>
+        <div style="flex:1"><div class="vc-name">${v2.name}</div><div class="vc-meta">${escAttr(resaRicettaTesto(v2))}</div></div>
         ${isActive2?'<span class="vc-prod-badge">Attiva</span>':isRetired2?'<span class="vc-prod-badge" style="color:var(--light)">Archiviata</span>':'<span class="vc-prod-badge validated">Pronta</span>'}
       </div>`;}).join('')}
     </div>
@@ -13685,7 +13908,6 @@ function renderD3VistaSheet(){
 function d3MetaRicetta(v,stato){
   var parti=[];
   if(v.declaredYieldQty!=null&&v.declaredYieldUnit)parti.push('Resa '+d3Esc(declaredYieldLabel(v.declaredYieldQty,v.declaredYieldUnit)));
-  if(labTargetIsSet(v.portionsCount))parti.push(d3Esc(v.portionsCount)+' porzioni');
   if(v.validatedAt)parti.push('validata il '+d3Esc(v.validatedAt));
   if(stato==='attiva'&&S.productionSessionsLoad==='loaded'){
     var aperte=(S.productionSessions||[]).filter(function(s){return s.sourceVariantId===v.id&&(s.status==='in_progress'||s.status==='pending');}).length;

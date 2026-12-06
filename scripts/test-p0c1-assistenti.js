@@ -35,7 +35,7 @@ const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)
   // Motore dei pesi (per "conversione in grammi da confermare"), con le sue dipendenze.
   'function cnum(n)', 'function sessionScalingUnitFamily(unit)', 'function sessionScalingGenericFamilyTable(family)', 'function resolveSessionScalingConversionToGrams(unit,conversionFact)',
   'function chooseConversionAskUnit(unit)', 'function normalizeIngredientName(name)', 'function resolveKnownProductionConversionFact(normalizedName,unit)', 'function computeFormulationWeights(ingredients,resolveFact)',
-  'function costruisciPayloadM2(recipeId, message, classification)', 'async function runM1(recipeId)'].map(extractFunction).join('\n');
+  'function costruisciPayloadM2(recipeId, message, classification)', 'async function runM1(recipeId)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 const M1_REPLY = 'Lettura sintetica.\n===M1_OBSERVATIONS===\n{"observations":[{"label":"Idratazione","content":"Osservazione sintetica"}]}';
 function client(recipe, facts) {
   const log = { payloads: [] };

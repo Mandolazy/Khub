@@ -399,10 +399,10 @@ function makeClient(fetchImpl) {
     const sha = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
     const expect = {
       'function sessionScalingUnitFamily(unit)': '2df3b3a7184b7e88', 'function sessionScalingGenericFamilyTable(family)': '61079e89f7ddc6d6',
-      'function resolveSessionScalingConversionToGrams(unit,conversionFact)': '91673d43a7c3bd35', 'function computeSessionScaling(input)': 'ff44a92ee6881ba1',
+      'function resolveSessionScalingConversionToGrams(unit,conversionFact)': '91673d43a7c3bd35', 'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
       'function chooseConversionAskUnit(unit)': 'ed754d663dbc6ebf', 'function resolveKnownProductionConversionFact(normalizedName,unit)': '5b0be8c06a5e4919',
       'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
-      'function findMissingProductionConversions(preparedInput)': 'ad0ecd9f8e506dce', 'async function confirmConversionPreflightStep(rawValue)': '680244a1d503acb7',
+      'function findMissingProductionConversions(preparedInput)': 'ad0ecd9f8e506dce', 'async function confirmConversionPreflightStep(rawValue)': '3428a25e5e8c8f12' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
       // LAB FIX 2C (C4): computeRecipeWeightSummary usa di proposito computeFormulationWeights
       // (pesi senza obiettivo salvato); la parita' con la versione precedente e' verificata
       // in test-lab-fix2c-c4-weight-summary.js. Impronta aggiornata solo per questa funzione.

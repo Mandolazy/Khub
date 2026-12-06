@@ -130,7 +130,7 @@ const CLIENT_SRC = [
   'function onSessionYieldInput(sessionId,field,value)', 'function requestCompleteSession(sessionId)', 'function cancelCompleteSession(sessionId)',
   'async function confirmCompleteSession(sessionId)', 'function renderSessionCompletionSection(sess)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0], html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n');
+].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0], html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 const SNAPSHOT = {
   snapshotVersion: 1, recipe: { recipeName: 'Risotto', variantName: 'Porcini' },

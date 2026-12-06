@@ -98,7 +98,7 @@ const CLIENT_SRC = [
   // UX dopo la validazione: azioni verso il LAB nella vista della Ricetta.
   'function curLab(recipe)', 'function bozzaVuota(v)', 'function findDependentsOfVariant(variantId)', 'function prontaRiapribileMotivo(recipe,vv)', 'function correggibileInPagina(recipe,vv)', 'function renderAzioniLabRicetta(recipe,vv)', 'function renderProdRecipe(recipe)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 // Ricetta attiva di riferimento: 4 porzioni x 250 g; unita' miste e una resa.
 function recipes() {
@@ -175,16 +175,25 @@ function makeClient(handler, opts = {}) {
     assert.strictEqual(c.S.quickCalc, null);
   });
 
-  await test('apertura: parte dai valori salvati (4 x 250); quantita\' = motore delle Sessioni', async () => {
+  // A6 (decisione della fondatrice): il Calcolo rapido parte da «Come da ricetta»
+  // (fattore esattamente 1, quantita' della Ricetta) e NON legge piu' il vecchio
+  // Obiettivo di Produzione salvato (qui 4 x 250), che prima ridimensionava la Ricetta.
+  await test('apertura: parte da «Come da ricetta» (fattore 1), mai dal vecchio Obiettivo 4 x 250; quantita\' = motore delle Sessioni', async () => {
     freshDb();
     const c = makeClient(handler);
     c.api.openQuickCalc('r1', 'v1');
-    assert.deepStrictEqual(c.S.quickCalc, { recipeId: 'r1', variantId: 'v1', portions: '4', gpp: '250' });
+    assert.deepStrictEqual(c.S.quickCalc, { recipeId: 'r1', variantId: 'v1', modo: 'ricetta', resaQty: '', resaUnit: '', pesoQty: '', pesoUnit: 'g', portions: '', gpp: '' });
     const h = c.last.html;
-    assert.ok(h.includes('id="quick-calc"') && h.includes('value="4"') && h.includes('value="250"'));
-    assert.ok(h.includes('Prodotto finito: <strong>1000 g</strong>') || h.includes('Prodotto finito: <strong>1.000 g</strong>'));
-    const r = c.api.computeQuickCalc(c.S.recipes[0], c.S.recipes[0].validatedVariants[0], '4', '250').result;
-    assert.deepStrictEqual(r, expected(c, 4, 250));
+    assert.ok(h.includes('id="quick-calc"') && !h.includes('value="4"') && !h.includes('value="250"'), 'nessun valore del vecchio Obiettivo');
+    assert.ok(h.includes('Obiettivo: <strong class="qc-obiettivo">Come da ricetta</strong>'));
+    const vv = c.S.recipes[0].validatedVariants[0];
+    const r = c.api.computeQuickCalc(c.S.recipes[0], vv, c.S.quickCalc).result;
+    assert.ok(Object.is(r.scaleFactor, 1), 'fattore esattamente 1');
+    for (const i of r.ingredients) if (i.qtyKind !== 'variabile') assert.strictEqual(i.operativeQty, i.baseQty, i.name + ': quantita\' della Ricetta');
+    assert.strictEqual(r.targetFinishedTotal, r.baseExpectedFinishedTotal, 'risultato atteso = peso teorico (nessuna resa dichiarata)');
+    // Con porzioni x g/porzione il calcolo resta quello del motore delle Sessioni.
+    const r2 = c.api.computeQuickCalc(c.S.recipes[0], vv, '4', '250').result;
+    assert.deepStrictEqual(r2, expected(c, 4, 250));
   });
 
   await test('porzioni e g/porzione aggiornano le quantita\'; la Ricetta attiva resta identica in memoria e su Supabase', async () => {
@@ -200,7 +209,7 @@ function makeClient(handler, opts = {}) {
     const q2 = qtys(c.last.html);
     assert.notDeepStrictEqual(q2, q1, 'cambiano con i g/porzione');
     const ex = expected(c, 73, 150);
-    assert.ok(c.last.html.includes('(73 porz. × 150 g)'));
+    assert.ok(c.last.html.includes('Obiettivo: <strong class="qc-obiettivo">73 porzioni × 150 g</strong>')); // A6: obiettivo come richiesto
     assert.strictEqual(ex.targetFinishedTotal, 10950);
     for (const i of ex.ingredients) assert.strictEqual(q2[i.itemKey], Number(i.operativeQty).toLocaleString('it-IT', { maximumFractionDigits: i.unit === 'kg' || i.unit === 'l' ? 3 : (Math.abs(i.operativeQty) < 10 ? 2 : 1) }), i.name);
     assert.strictEqual(JSON.stringify(c.S.recipes), prima, 'Ricetta attiva invariata in memoria');
@@ -230,7 +239,8 @@ function makeClient(handler, opts = {}) {
     assert.strictEqual(c.S.quickCalc, null);
     assert.ok(!c.last.html.includes('id="quick-calc"'));
     c.api.openQuickCalc('r1', 'v1');
-    assert.strictEqual(c.S.quickCalc.portions, '4', 'riparte dai valori salvati');
+    assert.strictEqual(c.S.quickCalc.portions, '', 'riparte da «Come da ricetta» (A6), senza il target precedente');
+    assert.strictEqual(c.S.quickCalc.modo, 'ricetta');
     c.api.onQuickCalcInput('gpp', '999');
     c.S.view = 'attive'; c.api.render();
     assert.strictEqual(c.S.quickCalc, null, 'uscendo dalla Ricetta il target viene scartato');
@@ -322,12 +332,13 @@ function makeClient(handler, opts = {}) {
     freshDb();
     const c = makeClient(handler);
     c.api.openQuickCalc('r1', 'v1');
+    c.api.onQuickCalcInput('gpp', '250'); // A6: nessun g/porzione precompilato dal vecchio Obiettivo
     for (const v of ['0', '-3', 'abc', '']) {
       c.api.onQuickCalcInput('portions', v);
       assert.ok(c.last.html.includes('Inserisci un numero di porzioni') && !c.last.html.includes('id="qc-send"'), JSON.stringify(v));
     }
     c.api.onQuickCalcInput('portions', '2,5');
-    assert.ok(c.last.html.includes('(2,5 porz. × 250 g)'));
+    assert.ok(c.last.html.includes('2,5 porzioni × 250 g'));
     c.api.onQuickCalcInput('gpp', '0');
     assert.ok(c.last.html.includes('Inserisci i grammi finiti per porzione'));
   });
@@ -345,6 +356,7 @@ function makeClient(handler, opts = {}) {
     assert.ok(h.includes('id="btn-quick-calc"') && h.includes("openMandaInProduzione('r1','v1')"));
     c.api.openQuickCalc('r1', 'v1');
     c.api.onQuickCalcInput('portions', '8');
+    c.api.onQuickCalcInput('gpp', '250'); // A6: nessun g/porzione precompilato dal vecchio Obiettivo
     h = c.last.html;
     assert.strictEqual(tables(h), 1, 'aperto: una tabella');
     assert.ok(h.includes('qc-table') && !h.includes('rw-ingredients') && !h.includes('% crudo'), 'aperto: solo la tabella ricalcolata, intestazione originale nascosta');

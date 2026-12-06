@@ -106,7 +106,7 @@ const CLIENT_SRC = [
   'function sessionDurationSeconds(startedIso,completedIso)', 'function formatSessionDuration(seconds)', 'function normalizeActualYieldGrams(qty,unit)',
   'function parseActualYieldInput(text,unit)', 'function formatYieldGrams(grams)', 'function sessionCompletionState(sessionId)',
   'function renderSessionCompletionSection(sess)',
-].map(extractFunction).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0]]).join('\n');
+].map(extractFunction).concat([html.match(/var SESSION_NOTE_MAX_LENGTH=\d+;/)[0]]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'sessione');
 
 function makeSession(id, status, stepIds, durations) {
   return {

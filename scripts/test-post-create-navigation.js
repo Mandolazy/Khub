@@ -107,7 +107,7 @@ const CLIENT_SRC = [
   'function closeProductionHomeSection()', 'function syncProductionHomeLoad()', 'async function avviaProduzione(sessionId)', 'function applySessionLifecycleRow(sess,row)',
   'function apriSessioneOperativa(sessionId,returnView)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).concat([html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n');
+].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).concat([html.match(/var PRODUCTION_HOME_LIMIT=\d+;/)[0]]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 
 function recipes() {

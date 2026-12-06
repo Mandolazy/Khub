@@ -92,7 +92,7 @@ const CLIENT_SRC = [
   // UX dopo la validazione: azioni verso il LAB nella vista della Ricetta.
   'function curLab(recipe)', 'function bozzaVuota(v)', 'function findDependentsOfVariant(variantId)', 'function prontaRiapribileMotivo(recipe,vv)', 'function correggibileInPagina(recipe,vv)', 'function renderAzioniLabRicetta(recipe,vv)', 'function renderProdRecipe(recipe)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'resa');
 
 
 
@@ -141,12 +141,12 @@ function makeClient(handler, opts = {}) {
 // Combinazioni richieste: 0/0, 0/85,5, 12/0, 12/85,5 e storico 4/200.
 const COMBOS = [[0, 0], [0, 85.5], [12, 0], [12, 85.5], [4, 200]];
 const ing = (id, name, qty, unit, y) => ({ id, name, qty, unit, estimatedYieldPct: y });
-function recipeWith(p, g) {
+function recipeWith(p, g, resa) {
   const base = { active: true, status: 'validated', validatedAt: '09/10/2026', steps: ['Impastare'], stepsV2: [{ id: 's1', order: 0, text: 'Impastare', expectedDurationSeconds: null }],
     ingredients: [ing('far', 'Farina', 500, 'g', 70), ing('bur', 'Burro', 0.25, 'kg', 70)] };
   return [{ id: 'rT', name: 'Bignè TEST', category: 'Dolci', department: 'Cucina', parentRecipeId: null, labVersions: [],
-    validatedVariants: [{ ...base, id: 'vT', name: 'Classica', portionsCount: p, gramsPerPortion: g },
-      { ...base, id: 'v2', name: 'Seconda', active: false, portionsCount: p, gramsPerPortion: g }] }];
+    validatedVariants: [{ ...base, id: 'vT', name: 'Classica', portionsCount: p, gramsPerPortion: g, ...(resa || {}) },
+      { ...base, id: 'v2', name: 'Seconda', active: false, portionsCount: p, gramsPerPortion: g, ...(resa || {}) }] }];
 }
 
 const PROD_SRC = CLIENT_SRC;
@@ -166,7 +166,7 @@ const SCHEDA_SRC = [
   'function l3DataTesto(iso)', 'function l3ConfermaTesto(origine)', 'function l3ProvenienzaTesto(p)',
 ].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0], html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'resa');
 function makeSchedaClient(recipes) {
   const cap = { printed: '', shared: null, toasts: [] };
   const S = { recipes, view: 'ricetta-madre-v2', variantFamilies: {}, families: [], rmv2AttivaEspansa: {}, pendingDuplicaSceltaRecipeId: null, activeYieldEdit: null,
@@ -190,47 +190,53 @@ const EXP = {
   process.env.SUPABASE_URL = 'https://fake.supabase';
   process.env.SUPABASE_ANON_KEY = 'anon';
   const handler = await loadHandler();
-  console.log('LAB FIX 2C — C3: obiettivi non impostati fuori dal LAB');
+  console.log('LAB FIX 2C — C3 / A6 (R1): fuori dal LAB la resa della ricetta, non il vecchio Obiettivo');
 
-  await test('V1. intestazione Produzione: "—" per i campi assenti; Target dichiarato solo con entrambi; altre versioni con "—"; nessuna scrittura', async () => {
-    for (const [p, g] of COMBOS) {
-      const key = p + '/' + g, e = EXP[key];
+  // A6 (R1, decisione della fondatrice): fuori dal LAB le letture della Ricetta mostrano la
+  // RESA (quanto produce la ricetta), non piu' il vecchio Obiettivo di Produzione. I valori
+  // storici restano nel DB intatti (mai riscritti) ma non sono piu' mostrati; mai "0".
+  const RESA30 = { declaredYieldQty: 30, declaredYieldUnit: 'bignè' };
+
+  await test('V1. intestazione Produzione: resa della ricetta (non il vecchio Obiettivo), distinta dall\'obiettivo della sessione; nessuna scrittura', async () => {
+    for (const [p, g] of COMBOS) for (const resa of [null, RESA30]) {
+      const key = p + '/' + g + (resa ? ' + resa' : '');
       const c = makeClient(handler);
-      c.S.recipes = recipeWith(p, g);
+      c.S.recipes = recipeWith(p, g, resa);
       const before = JSON.stringify(c.S.recipes);
       c.api.render();
       const h = c.last.html;
-      const box = cls => { const m = h.match(new RegExp('class="scale-total ' + cls + '">([^<]*)<')); return m ? m[1].trim() : null; };
-      assert.deepStrictEqual([box('rw-portions'), box('rw-gpp'), box('rw-declared')], e.box, key);
-      assert.ok(vis(h).includes(e.meta), key + ': elenco versioni ' + e.meta);
-      assert.ok(!/>\s*0\s*</.test(h.slice(h.indexOf('rw-portions') - 40, h.indexOf('rw-declared') + 80)), key + ': nessuno "0" mostrato');
+      const box = (h.match(/class="scale-total rw-yield">([^<]*)</) || [])[1];
+      assert.strictEqual(box && box.trim(), resa ? '30 bignè' : 'non dichiarata', key);
+      assert.ok(!/class="scale-total rw-(portions|gpp|declared)"/.test(h), key + ': nessun riquadro del vecchio Obiettivo');
+      assert.ok(vis(h).includes(resa ? 'Resa 30 bignè' : 'Resa non dichiarata'), key + ': elenco versioni con la resa');
+      assert.ok(!/— porz|\d porz ·|g\/porz/.test(vis(h)), key + ': nessun vecchio Obiettivo nell\'elenco');
+      assert.ok(/Peso finito teorico/.test(h) && /class="rw-obiettivo-nota"/.test(h) && /«Manda in Produzione»/.test(h), key + ': riferimento della ricetta distinto dall\'obiettivo');
       assert.strictEqual(JSON.stringify(c.S.recipes), before, key + ': dati invariati');
       assert.deepStrictEqual(c.spy, { upRec: 0, autosave: 0, saveToSupabase: 0 });
-      assert.ok(/Peso finito teorico/.test(h));
     }
   });
 
-  await test('V2. Schede (righe delle Ricette attive): "—" per ciascun valore assente, storici 4/200 invariati', async () => {
-    for (const [p, g] of COMBOS) {
-      const key = p + '/' + g;
-      const { S, api } = makeSchedaClient(recipeWith(p, g));
+  await test('V2. Schede (righe delle Ricette attive): resa della ricetta; valori storici 4/200 non mostrati e non toccati', async () => {
+    for (const [p, g] of COMBOS) for (const resa of [null, RESA30]) {
+      const key = p + '/' + g + (resa ? ' + resa' : '');
+      const { S, api } = makeSchedaClient(recipeWith(p, g, resa));
       const before = JSON.stringify(S.recipes);
       const h = api.renderRicettaMadreV2(S.recipes[0]);
       const sub = (h.match(/class="si-riga-sub">([^<]*)</) || [])[1];
-      assert.strictEqual(sub, EXP[key].meta + ' · dal 09/10/2026', key);
+      assert.strictEqual(sub, (resa ? 'Resa 30 bignè' : 'Resa non dichiarata') + ' · dal 09/10/2026', key);
       assert.strictEqual(JSON.stringify(S.recipes), before, key + ': dati invariati');
     }
   });
 
-  await test('V3. stampa: mai "0 porzioni" o "0 g/porzione"; mostrati solo i valori impostati', async () => {
-    for (const [p, g] of COMBOS) {
-      const key = p + '/' + g;
-      const { S, api, cap } = makeSchedaClient(recipeWith(p, g));
+  await test('V3. stampa: la resa della ricetta, mai porzioni o g/porzione del vecchio Obiettivo (e mai "0")', async () => {
+    for (const [p, g] of COMBOS) for (const resa of [null, RESA30]) {
+      const key = p + '/' + g + (resa ? ' + resa' : '');
+      const { S, api, cap } = makeSchedaClient(recipeWith(p, g, resa));
       const before = JSON.stringify(S.recipes);
       api.exportPDF('rT', 'vT');
       const meta = (cap.printed.match(/<div class="meta">([^<]*)<\/div>/) || [])[1];
-      assert.strictEqual(meta, 'Validata il 09/10/2026' + EXP[key].print, key);
-      assert.ok(!/\b0 porzioni|\b0g\/porzione/.test(cap.printed), key);
+      assert.strictEqual(meta, 'Validata il 09/10/2026 · ' + (resa ? 'Resa 30 bignè' : 'Resa non dichiarata'), key);
+      assert.ok(!/porzion|g\/porz/.test(meta), key);
       assert.strictEqual(JSON.stringify(S.recipes), before);
     }
   });
@@ -248,20 +254,26 @@ const EXP = {
     }
   });
 
-  await test('V5. valori storici e formati: "123.456789" e 3/200 mostrati come prima; valori dal DB come stringa', async () => {
+  await test('V5. valori storici e formati: "123.456789", 3/200 e "0" come testo restano nei dati ma non sono mostrati; resa non valida segnalata', async () => {
     const { S, api } = makeSchedaClient(recipeWith(3, '123.456789'));
-    assert.ok(api.renderRicettaMadreV2(S.recipes[0]).includes('3 porz · 123.456789g/porz · dal 09/10/2026'));
+    const h = api.renderRicettaMadreV2(S.recipes[0]);
+    assert.ok(h.includes('Resa non dichiarata · dal 09/10/2026') && !h.includes('123.456789'));
+    assert.strictEqual(S.recipes[0].validatedVariants[0].gramsPerPortion, '123.456789', 'dato storico intatto');
     const c = makeClient(handler); c.S.recipes = recipeWith('0', '0'); c.api.render();
-    assert.ok(vis(c.last.html).includes('— porz · — g/porz'), 'anche "0" come testo e\' non impostato');
+    assert.ok(vis(c.last.html).includes('Resa non dichiarata') && !vis(c.last.html).includes('— porz'));
+    const c2 = makeClient(handler); c2.S.recipes = recipeWith(4, 200, { declaredYieldQty: 30, declaredYieldUnit: 'oz' }); c2.api.render();
+    assert.ok(vis(c2.last.html).includes('Resa non valida'), 'resa non valida: mai usata come valore');
   });
 
-  await test('V6. codice: elenchi versioni del LAB e di Produzione, Schede, stampa e condivisione usano le funzioni di C3', async () => {
+  await test('V6. codice: elenchi versioni del LAB e di Produzione, Schede e stampa leggono la resa (resaRicettaTesto); Condividi non toccata', async () => {
     const lab = extractFunction('function renderLabRecipe(recipe)');
-    assert.ok(lab.includes('${targetSummaryShort(vv.portionsCount,vv.gramsPerPortion)} · ${vv.validatedAt}'));
+    assert.ok(lab.includes('${escAttr(resaRicettaTesto(vv))} · ${vv.validatedAt}') && !lab.includes('targetSummaryShort('));
     const prod = extractFunction('function renderProdRecipe(recipe)');
-    assert.ok(prod.includes('${targetSummaryShort(v2.portionsCount,v2.gramsPerPortion)}'));
+    assert.ok(prod.includes('resaRicettaTesto(v2)') && !prod.includes('targetSummaryShort('));
     assert.ok(!/\$\{vv?2?\.portionsCount\} porz|\$\{vv?\.gramsPerPortion\}g\/porz/.test(html), 'nessuna visualizzazione grezza rimasta');
-    assert.ok(extractFunction('function exportPDF(recipeId,variantId)').includes('targetPrintParts(vv.portionsCount,vv.gramsPerPortion)'));
+    const pdf = extractFunction('function exportPDF(recipeId,variantId)');
+    assert.ok(pdf.includes('resaRicettaTesto(vv)') && !pdf.includes('targetPrintParts('));
+    assert.ok(extractFunction('function shareVariant(recipeId,variantId)').includes('p:targetForShare(vv.portionsCount)'), 'Condividi: fuori perimetro, invariata');
   });
 
   console.log('');

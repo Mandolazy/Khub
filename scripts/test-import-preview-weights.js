@@ -176,7 +176,7 @@ const SRC = [
 ].map(extractFunction).concat([html.match(/var CATEGORIA_TECNICA='Altro';[\s\S]*?var SCHEDE_COLLATOR=[^\n]*/)[0]]).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [html.match(/var IMPORT_YIELD_PORTION_ALIASES=\[[^\]]*\];/)[0], 
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
   html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0], html.match(/var LAB_TARGET_PORTIONS_MAX=\d+;/)[0], html.match(/const UNITS = \[[^\]]*\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'import');
 // Gestore REALE del pulsante "Crea Scheda" dell'anteprima, preso da bindEvents.
 function extractSaveHandler() {
   const marker = "if(btnSavePreview)btnSavePreview.addEventListener('click',()=>{";
@@ -334,7 +334,7 @@ const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').
     const r = await anteprima(ings);
     const cfw = new Function('S', ['function cnum(n)', 'function normalizeIngredientName(name)', 'function sessionScalingUnitFamily(unit)', 'function sessionScalingGenericFamilyTable(family)',
       'function resolveSessionScalingConversionToGrams(unit,conversionFact)', 'function chooseConversionAskUnit(unit)', 'function resolveKnownProductionConversionFact(normalizedName,unit)',
-      'function computeFormulationWeights(ingredients,resolveFact)'].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + ';return computeFormulationWeights;')(clone(KNOW));
+      'function computeFormulationWeights(ingredients,resolveFact)'].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'import') + ';return computeFormulationWeights;')(clone(KNOW));
     const w = cfw(ings.map((x, i) => ({ ...x, id: 'k' + i })));
     assert.deepStrictEqual(r.cells, ings.map((x, i) => String(Math.round(w.byId['k' + i].rawGrams / w.raw * 1000) / 10) + '%'));
     assert.strictEqual(sha(extractFunction('function computeFormulationWeights(ingredients,resolveFact)')), 'f481a42d06c68c3a', 'computeFormulationWeights: impronta P0-c (pesi con esclusi q.b. e quantita\' non risolte; equivalenza sulle Ricette precedenti in test-p0c-equivalenza)');

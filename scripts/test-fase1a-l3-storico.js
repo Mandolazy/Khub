@@ -54,7 +54,7 @@ const NUOVE = [
 ];
 
 function client(src, conNuove) {
-  const code = COMUNI.concat(conNuove ? NUOVE : []).map(m => extract(src, m)).join('\n');
+  const code = COMUNI.concat(conNuove ? NUOVE : []).map(m => extract(src, m)).join('\n') + (conNuove ? require('./_khub-a6-helpers').codiceA6(src, 'sessione') : '');
   const S = { view: 'storico-produzioni', productionSessions: [], productionSessionsLoad: 'loaded', recipes: [],
     historyFilters: { query: '', preset: 'all', from: '', to: '' }, historyView: 'elenco', historyScheda: null,
     l3SezioneAperta: {}, l3DettaglioAperto: {} };
@@ -87,6 +87,12 @@ function sess(o) {
 }
 const vis = h => h.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
 const senzaSelettore = h => h.replace(/\n    <div class="pg-tabs ms17-view-tabs"[\s\S]*?<\/button>\n    <\/div>/, '');
+// A6 (intervento autorizzato): ogni scheda dello Storico aggiunge, solo come
+// informazione, l'obiettivo della Sessione e la resa effettiva riportata alla
+// formulazione originale. Per il confronto con f13b6d1 si tolgono SOLO questi
+// due elementi (verificati a parte in scripts/test-a6-resa-produzione.js); tutto
+// il resto dell'Elenco deve restare identico.
+const senzaA6 = h => h.replace(/<div class="ms17-card-sub ms17-card-objective">[^<]*<\/div>/g, '').replace(/<div class="ms17-card-sub ms17-card-original">[^<]*<\/div>/g, '');
 
 function datasetMisto() {
   seq = 0;
@@ -120,7 +126,7 @@ test('S1. Elenco invariato: con qualunque filtro, uscita identica a f13b6d1 (tol
     for (const k of [n, o]) { k.S.productionSessions = datasetMisto(); k.S.recipes = RICETTE; k.S.historyFilters = Object.assign({ from: '', to: '' }, f); }
     const hn = n.api.renderStoricoProduzioni(), ho = o.api.renderStoricoProduzioni();
     assert.ok(hn.includes('data-history-view="elenco"') && hn.includes('data-history-view="ricetta"'), 'selettore presente');
-    const an = senzaSelettore(hn).split('\n'), ao = ho.split('\n');
+    const an = senzaA6(senzaSelettore(hn)).split('\n'), ao = ho.split('\n');
     const i = an.findIndex((l, k) => l !== ao[k]);
     assert.ok(i === -1 && an.length === ao.length, 'Elenco identico per ' + JSON.stringify(f) + (i === -1 ? '' : '\n      riga ' + i + '\n      nuova: ' + JSON.stringify(an[i]).slice(0, 220) + '\n      orig.: ' + JSON.stringify(ao[i]).slice(0, 220)));
   }
@@ -399,12 +405,22 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     /* P1: escaping dei contenuti AI (renderContenutoL2Umano, pannello Consulto in renderLabRecipe) e nessun "Conferma" per osservazioni confermate */
     'renderContenutoL2Umano', 'renderLabRecipe', 'renderMichelinAIPendingActions',
     /* P2: continuita' di MichelinAI e Consulto ripetibile (test-p2-continuita-consulto.js) */
-    'costruisciPayloadM2', 'ensureLabSectionsOpen', 'inviaMichelinAI', 'runM1'].sort());
+    'costruisciPayloadM2', 'ensureLabSectionsOpen', 'inviaMichelinAI', 'runM1',
+    /* A6 (resa e porzioni, intervento autorizzato): motore con resa di riferimento, obiettivo della Produzione,
+       Calcolo rapido, Storico, letture della resa, contesto AI, importazione */
+    'buildHistoryRecord', 'buildSessionSnapshotV1', 'computeQuickCalc', 'computeSessionScaling', 'confirmConversionPreflightStep',
+    'confirmMandaInProduzione', 'd3MetaRicetta', 'exportPDF', 'importNotaPorzioni', 'onMandaInProduzioneField', 'onQuickCalcInput',
+    'openMandaInProduzione', 'openQuickCalc', 'openQuickCalcConversions', 'renderHistoryCard', 'renderInProgressSessionCard',
+    'renderMandaInProduzioneModal', 'renderPendingSessionCard', 'renderPreview', 'renderProdRecipe', 'renderQuickCalcPanel',
+    'renderSessioneOperativa', 'savePreview', 'sendQuickCalcToProduction'].sort());
   assert.deepStrictEqual(rimosse, []);
   assert.deepStrictEqual(nuove, ['apriProduzioniScheda', 'azzeraFiltriStoricoConScheda', 'groupHistoryByRecipeVersion',
     /* P2: Consulto eseguito = testo o osservazioni m1 */ 'hasConsulto', 'historySchedaDiRicetta', 'historySchedaVariantIds', 'l3ConfermaTesto',
     'l3DataTesto', 'l3Html', 'l3ProvenienzaTesto', 'l3TestoValore', 'l3TrovaOrigine', 'renderConoscenzeConsolidate', 'renderHistoryPerRicetta',
-    'renderHistoryRicettaBlock', 'setHistoryView', 'toggleConoscenzeConsolidate', 'toggleDettaglioConoscenza', 'togliFiltroSchedaStorico']);
+    'renderHistoryRicettaBlock', 'setHistoryView', 'toggleConoscenzeConsolidate', 'toggleDettaglioConoscenza', 'togliFiltroSchedaStorico',
+    /* A6 */ 'aggiornaStatoTarget', 'descriviRichiestaProduzione', 'formatHistoryFactor', 'importPorzioniNota', 'importPorzioniTesto',
+    'messaggioTargetProduzione', 'obiettivoSessioneLabel', 'preparedInputConTarget', 'renderTargetProduzioneFields', 'resaPerAi',
+    'resaRicettaTesto', 'resaRiferimentoRicetta', 'riferimentoSessioneLabel', 'risolviTargetProduzione', 'statoTargetIniziale', 'unitaTargetResa'].sort());
 });
 
 test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; il salvataggio delle L3 non lo invia', () => {
@@ -420,7 +436,9 @@ test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; 
 test('K3. renderRicettaMadreV2 e renderSchedaD3: aggiunta la sola sezione L3 (e la voce di menu nella Direzione 3)', () => {
   const diff = (m) => { const a = extract(htmlBaseK, m).split('\n'), b = extract(html, m).split('\n'); return { piu: b.filter(l => !a.includes(l)).map(s => s.trim()), meno: a.filter(l => !b.includes(l)) }; };
   const c = diff('function renderRicettaMadreV2(recipe)');
-  assert.deepStrictEqual(c, { piu: ["${zonaStoria}${renderConoscenzeConsolidate(recipe,'classic')}"], meno: ['    ${zonaStoria}'] });
+  // A6: nell'elenco delle versioni la resa della Ricetta sostituisce il vecchio Obiettivo di Produzione.
+  assert.deepStrictEqual(c, { piu: ['<span class="si-riga-sub">${escAttr(resaRicettaTesto(v))} · dal ${v.validatedAt}</span>', "${zonaStoria}${renderConoscenzeConsolidate(recipe,'classic')}"],
+    meno: ['          <span class="si-riga-sub">${targetSummaryShort(v.portionsCount,v.gramsPerPortion)} · dal ${v.validatedAt}</span>', '    ${zonaStoria}'] });
   const d = diff('function renderSchedaD3(recipe)');
   assert.strictEqual(d.meno.length, 1, 'una sola riga sostituita (archiviate + sezione L3 sulla stessa riga)');
   assert.strictEqual(d.piu.length, 2);

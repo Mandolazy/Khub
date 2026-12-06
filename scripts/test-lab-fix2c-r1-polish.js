@@ -100,7 +100,7 @@ const CLIENT_SRC = [
   // UX dopo la validazione: azioni verso il LAB nella vista della Ricetta.
   'function curLab(recipe)', 'function bozzaVuota(v)', 'function findDependentsOfVariant(variantId)', 'function prontaRiapribileMotivo(recipe,vv)', 'function correggibileInPagina(recipe,vv)', 'function renderAzioniLabRicetta(recipe,vv)', 'function renderProdRecipe(recipe)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 
 
@@ -160,7 +160,7 @@ const SCHEDA_SRC = [
   'function renderActiveYieldSection(recipe,v)', 'function renderRicettaMadreV2(recipe)',
 ].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0], html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'resa');
 function makeSchedaClient(recipes) {
   const cap = { printed: '', shared: null, toasts: [] };
   const S = { recipes, view: 'ricetta-madre-v2', variantFamilies: {}, families: [], rmv2AttivaEspansa: {}, pendingDuplicaSceltaRecipeId: null, activeYieldEdit: null,
@@ -173,14 +173,14 @@ function makeSchedaClient(recipes) {
 const vis = h => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 // Impronte prese dal commit FIX 2C feb5035: queste funzioni non devono cambiare.
 const PROTETTE = {
-  "function computeQuickCalc(recipe,vv,portionsText,gppText)": "1d5d1bb76a0d72ce",
+  "function computeQuickCalc(recipe,vv,portionsText,gppText)": "0989b0214ccafd79" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "function parseQuickCalcNumber(text)": "e54a2e7162d131c3",
-  "function openQuickCalc(recipeId,variantId)": "a20126ad522b5879",
-  "function sendQuickCalcToProduction()": "7568a463d6f6d2f4",
-  "function openMandaInProduzione(recipeId,variantId,target)": "2baefc3293ba4b72",
-  "async function confirmMandaInProduzione()": "36ec9ce863243968",
-  "function computeSessionScaling(input)": "ff44a92ee6881ba1",
-  "function buildSessionSnapshotV1(meta,computed)": "7ea3e2c1642ba7a6",
+  "function openQuickCalc(recipeId,variantId)": "0a86bf1c3c2d7de6" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "function sendQuickCalcToProduction()": "674cba375d68c383" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "function openMandaInProduzione(recipeId,variantId,target)": "90e454267c11d497" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "async function confirmMandaInProduzione()": "90089d12b44525eb" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "function computeSessionScaling(input)": "802ead007717da38" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+  "function buildSessionSnapshotV1(meta,computed)": "db0de0e54c46c7e1" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
   "function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)": "142443edbb06025b",
   "function computeRecipeWeightSummary(recipe,vv)": "beac67cc93eee93b",
@@ -222,13 +222,17 @@ const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').
   const st = c => qcState(c.last.html);
   console.log('LAB FIX 2C-R1 — Calcolo rapido e stampa');
 
-  await test('A1. apertura con valori mancanti (0/0, 0/250, 4/0): suggerimento neutro in grigio, nessun errore, nessun invio', async () => {
-    for (const [p, g] of [[0, 0], [0, 250], [4, 0], [null, null]]) {
-      const s = st(qc(p, g));
-      assert.deepStrictEqual(s, { hint: true, errP: false, errG: false, table: false, send: false }, p + '/' + g);
+  // A6 (decisione della fondatrice): l'apertura e' sempre «Come da ricetta» (fattore 1),
+  // qualunque sia il vecchio Obiettivo salvato; il suggerimento neutro vale quando lo
+  // chef sceglie «Porzioni x peso» senza ancora inserire i valori.
+  await test('A1. apertura «Come da ricetta» con qualunque vecchio Obiettivo; «Porzioni × peso» senza valori: suggerimento neutro in grigio, nessun errore, nessun invio', async () => {
+    for (const [p, g] of [[0, 0], [0, 250], [4, 0], [null, null], [4, 250]]) {
+      const c = qc(p, g);
+      assert.deepStrictEqual(st(c), { hint: false, errP: false, errG: false, table: true, send: true }, p + '/' + g + ' come da ricetta');
+      c.api.onQuickCalcInput('modo', 'porzioni');
+      assert.deepStrictEqual(st(c), { hint: true, errP: false, errG: false, table: false, send: false }, p + '/' + g + ' porzioni x peso senza valori');
+      assert.ok(c.last.html.includes('<div class="qc-hint" style="font-size:13px;color:var(--mid)">'), 'grigio, non rosso');
     }
-    assert.ok(qc(0, 0).last.html.includes('<div class="qc-hint" style="font-size:13px;color:var(--mid)">'), 'grigio, non rosso');
-    assert.deepStrictEqual(st(qc(4, 250)), { hint: false, errP: false, errG: false, table: true, send: true }, '4/250 precompilati: calcolo come prima');
   });
 
   await test('A2. errore solo dopo un\'interazione che lascia il campo non valido o vuoto', async () => {
@@ -247,7 +251,7 @@ const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').
     assert.deepStrictEqual(st(c), { hint: false, errP: false, errG: true, table: false, send: false }, 'solo g/porzione');
     c.api.onQuickCalcInput('portions', 'x');
     assert.deepStrictEqual(st(c), { hint: false, errP: true, errG: true, table: false, send: false }, 'entrambi');
-    c = qc(4, 0);
+    c = qc(0, 0); c.api.onQuickCalcInput('portions', '4'); // A6: nessun valore precompilato dal vecchio Obiettivo
     assert.deepStrictEqual(st(c), { hint: true, errP: false, errG: false, table: false, send: false }, '4/— : suggerimento');
     c.api.onQuickCalcInput('gpp', 'abc');
     assert.deepStrictEqual(st(c), { hint: false, errP: false, errG: true, table: false, send: false }, '4/abc');
@@ -255,6 +259,7 @@ const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').
 
   await test('A4. Calcolo rapido e avvio Sessione invariati; nessuna scrittura; dati intatti', async () => {
     const c = qc(0, 0);
+    c.api.onQuickCalcInput('modo', 'porzioni'); // A6: «Come da ricetta» e' gia' un obiettivo valido
     c.api.sendQuickCalcToProduction();
     assert.strictEqual(c.S.pendingMandaInProduzione, null, 'nessun invio senza valori validi');
     c.api.onQuickCalcInput('portions', '8'); c.api.onQuickCalcInput('gpp', '300');
@@ -306,7 +311,8 @@ const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').
   });
 
   await test('B5. quantita\' originali, obiettivo e procedimento invariati; dati non modificati', async () => {
-    for (const [p, g, meta] of [[4, 250, 'Validata il 09/10/2026 · 4 porzioni · 250g/porzione'], [0, 0, 'Validata il 09/10/2026'], [12, 0, 'Validata il 09/10/2026 · 12 porzioni']]) {
+    // A6: il PDF riporta la resa della Ricetta, non piu' il vecchio Obiettivo di Produzione.
+    for (const [p, g, meta] of [[4, 250, 'Validata il 09/10/2026 · Resa non dichiarata'], [0, 0, 'Validata il 09/10/2026 · Resa non dichiarata'], [12, 0, 'Validata il 09/10/2026 · Resa non dichiarata']]) {
       const s = stampa(CREMA, STIMATE, p, g);
       assert.deepStrictEqual(s.qty, ['800 ml', '0.15 kg', '4 n', '60 g', '6 g']);
       assert.strictEqual(s.meta, meta);

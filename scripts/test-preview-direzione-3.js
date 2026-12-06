@@ -200,7 +200,7 @@ const SRC = [
 
 // Impronte prese da main 539487b: queste funzioni non devono cambiare.
 const PROTETTE = {
-  "function computeSessionScaling(input)": "ff44a92ee6881ba1",
+  "function computeSessionScaling(input)": "802ead007717da38" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
   "function buildValidatedVariantPayload(recipeId,vv)": "f4fc64648a86a261",
   "async function saveToSupabase(recipe)": "f9dc1d860de4899d",
@@ -318,10 +318,58 @@ function topLevelFunctions(src) {
   return out;
 }
 const text = h => String(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+// A6 (R1, intervento autorizzato): le letture della Ricetta mostrano la resa invece del vecchio
+// Obiettivo di Produzione. Uniche differenze ammesse rispetto a main in queste quattro funzioni:
+// sostituzioni esatte, ciascuna presente una sola volta; il resto deve restare identico.
+const A6_LETTURE = {
+ "renderLabRecipe": [
+  [
+   "${targetSummaryShort(vv.portionsCount,vv.gramsPerPortion)} · ${vv.validatedAt}",
+   "${escAttr(resaRicettaTesto(vv))} · ${vv.validatedAt}"
+  ]
+ ],
+ "renderRicettaMadreV2": [
+  [
+   "${targetSummaryShort(v.portionsCount,v.gramsPerPortion)} · dal ${v.validatedAt}",
+   "${escAttr(resaRicettaTesto(v))} · dal ${v.validatedAt}"
+  ]
+ ],
+ "exportPDF": [
+  [
+   "${targetPrintParts(vv.portionsCount,vv.gramsPerPortion)}",
+   "${' · '+escAttr(resaRicettaTesto(vv))}"
+  ]
+ ],
+ "renderProdRecipe": [
+  [
+   "  const targetDichiarato=cnum(vv.portionsCount)*cnum(vv.gramsPerPortion);",
+   "  const resaSt=declaredYieldState(vv);"
+  ],
+  [
+   "        <div class=\"scale-label\">Porzioni</div>\n        <div class=\"scale-total rw-portions\">${targetDisplay(vv.portionsCount)}</div>\n      </div>\n      <div class=\"scale-box\">\n        <div class=\"scale-label\">${hasYieldProd?'G/Porz. finiti':'G/Porzione'}</div>\n        <div class=\"scale-total rw-gpp\">${targetDisplay(vv.gramsPerPortion)}</div>\n      </div>\n      <div class=\"scale-box\">\n        <div class=\"scale-label\">Target dichiarato</div>\n        <div class=\"scale-total rw-declared\">${labTargetIsSet(vv.portionsCount)&&labTargetIsSet(vv.gramsPerPortion)?formatQuickCalcQty(targetDichiarato,'g')+' g':'—'}</div>",
+   "        <div class=\"scale-label\">Resa della ricetta</div>\n        <div class=\"scale-total rw-yield\">${resaSt.status==='valid'?escAttr(declaredYieldLabel(resaSt.value.qty,resaSt.value.unit)):resaSt.status==='invalid'?'non valida':'non dichiarata'}</div>"
+  ],
+  [
+   "        <div class=\"scale-total rw-finished\">${pesi.status==='complete'?formatQuickCalcQty(pesi.finished,'g')+' g'+(pesi.referenceDataUsed.length?' <span class=\"rw-estimate\" style=\"font-size:12px;font-weight:400\">(stima)</span>':''):'incompleto'}</div>\n      </div>\n    </div>",
+   "        <div class=\"scale-total rw-finished\">${pesi.status==='complete'?formatQuickCalcQty(pesi.finished,'g')+' g'+(pesi.referenceDataUsed.length?' <span class=\"rw-estimate\" style=\"font-size:12px;font-weight:400\">(stima)</span>':''):'incompleto'}</div>\n      </div>\n    </div>\n    <div class=\"rw-obiettivo-nota\" style=\"font-size:12px;margin-top:8px;opacity:0.85\">Resa e peso della ricetta originale. L'obiettivo di ogni produzione si sceglie in «Manda in Produzione»${resaSt.status==='valid'?'':': senza resa dichiarata vale come riferimento il peso finito teorico'}.</div>"
+  ],
+  [
+   "<div class=\"vc-meta\">${targetSummaryShort(v2.portionsCount,v2.gramsPerPortion)}</div>",
+   "<div class=\"vc-meta\">${escAttr(resaRicettaTesto(v2))}</div>"
+  ]
+ ]
+};
+function conA6(nome, f) {
+  for (const [vecchio, nuovo] of A6_LETTURE[nome] || []) {
+    if (f.split(vecchio).length !== 2) throw new Error('A6: sostituzione non trovata una sola volta in ' + nome);
+    f = f.replace(vecchio, () => nuovo);
+  }
+  return f;
+}
 // Client con alcune funzioni sostituite dalla versione di main (confronto della grafica classica).
 function clientMain(fetchImpl, nomi) {
   const fm = topLevelFunctions(baseHtml), fd = topLevelFunctions(SRC_D3);
-  let src = SRC_D3; for (const n of nomi) src = src.replace(fd[n], fm[n]);
+  let src = SRC_D3; for (const n of nomi) src = src.replace(fd[n], () => conA6(n, fm[n]));
   return makeClientD3Src(fetchImpl, src);
 }
 
@@ -406,7 +454,13 @@ function clientMain(fetchImpl, nomi) {
       // P1: contenuti AI codificati come testo e nessun "Conferma" per osservazioni gia' confermate (vedi controllo puntuale sotto).
       'renderContenutoL2Umano', 'renderMichelinAIPendingActions',
       // P2: continuita' di MichelinAI (cronologia della Ricetta nel payload) e Consulto ripetibile (verificati da test-p2-continuita-consulto.js).
-      'inviaMichelinAI', 'ensureLabSectionsOpen'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
+      'inviaMichelinAI', 'ensureLabSectionsOpen',
+      // A6 (resa e porzioni, intervento autorizzato): obiettivo scelto per la singola produzione (Manda in Produzione,
+      // Calcolo rapido, preflight delle conversioni), etichette di Sessione e Storico, letture della resa (sostituzioni
+      // esatte in A6_LETTURE, verificate in P1/P7/P10). Test: test-a6-resa-produzione e suite collegate.
+      'buildHistoryRecord', 'computeQuickCalc', 'confirmConversionPreflightStep', 'onMandaInProduzioneField', 'onQuickCalcInput',
+      'openQuickCalc', 'openQuickCalcConversions', 'renderHistoryCard', 'renderInProgressSessionCard', 'renderPendingSessionCard',
+      'sendQuickCalcToProduction'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
     assert.deepStrictEqual(rimosse, [], 'nessuna funzione rimossa');
     // P0-c: computeFormulationWeights, computeSessionScaling e buildValidatedVariantPayload cambiano (elenco sopra).
     for (const n of ['deriveYieldPerUnit', 'computeLabRounding', 'applyLabRound', 'undoLabRound', 'createProductionSession', 'onValidate', 'confirmValidate', 'rendiAttivaPronta', 'riapriProntaInLab', 'onLabDeclaredYield', 'onStepText']) // P0-c.2: onIngQty cambia (elenco sopra)
@@ -531,7 +585,7 @@ function clientMain(fetchImpl, nomi) {
     const fm = topLevelFunctions(baseHtml);
     let SRC_MAIN = SRC_D3;
     for (const n of ['renderSidebar', 'renderBottomNav', 'renderAppHome', 'renderLabGlobale', 'renderAttive', 'renderActiveRecipeRow',
-      'renderProdRecipe', 'renderSearch', 'renderConfronto', 'renderOnboarding', 'renderLabConversionModal', 'renderProfiloPlaceholder', 'renderMichelinAIGlobalePlaceholder']) SRC_MAIN = SRC_MAIN.replace(topLevelFunctions(SRC_D3)[n], fm[n]);
+      'renderProdRecipe', 'renderSearch', 'renderConfronto', 'renderOnboarding', 'renderLabConversionModal', 'renderProfiloPlaceholder', 'renderMichelinAIGlobalePlaceholder']) SRC_MAIN = SRC_MAIN.replace(topLevelFunctions(SRC_D3)[n], () => conA6(n, fm[n]));
     const cm = makeClientD3Src(clientFetch, SRC_MAIN); cm.S.recipes = clone(c.S.recipes); cm.S.productionSessions = []; c.S.productionSessions = [];
     const senzaInterruttore = h => h.replace(/\s*<button class="d3-sb-toggle"[\s\S]*?<\/button>/, '');
     for (const [view, mode] of [['app-home', 'lab'], ['home', 'lab'], ['lab-globale', 'lab'], ['recipe', 'lab'], ['recipe', 'produzione'], ['attive', 'lab'], ['sessione-operativa', 'lab'], ['storico-produzioni', 'lab']]) {

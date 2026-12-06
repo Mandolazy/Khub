@@ -49,7 +49,7 @@ const srcR = extractFunction('function R(id)');
 const srcCurLab = extractFunction('function curLab(recipe)');
 const srcBuilder = extractFunction('function costruisciPayloadM2(recipeId, message, classification)');
 // LAB FIX 2C (C6): dipendenze di costruisciPayloadM2 (obiettivo non impostato = null nel payload).
-const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n');
+const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai'); // A6: resa nel contesto AI
 
 console.log('A. estrazione e caricamento in sandbox');
 
@@ -111,7 +111,7 @@ test('il payload ha esattamente le chiavi top-level previste dal contratto R3A',
   assert.deepStrictEqual(payload.history, []);
 });
 
-test('recipe/variant riportano i campi previsti dal contratto (id/name/category, id/ingredients/steps/portionsCount/gramsPerPortion/note)', () => {
+test('recipe/variant riportano i campi previsti dal contratto (id/name/category, id/ingredients/steps/resa/note)', () => {
   const S = { recipes: [fixtureRecipeCompleta()] };
   const builder = loadBuilder(S);
   const payload = builder('r1', '');
@@ -119,8 +119,10 @@ test('recipe/variant riportano i campi previsti dal contratto (id/name/category,
   assert.strictEqual(payload.variant.id, 'v1');
   assert.deepStrictEqual(payload.variant.ingredients, [{ name: 'Pecorino', qty: 200, unit: 'g' }, { name: 'Pepe nero', qty: 6, unit: 'g' }]);
   assert.deepStrictEqual(payload.variant.steps, ['Tostare il pepe.', 'Mantecare fuori dal fuoco.']);
-  assert.strictEqual(payload.variant.portionsCount, 2);
-  assert.strictEqual(payload.variant.gramsPerPortion, 260);
+  // A6: il contesto AI riceve la resa della Ricetta (dichiarata, altrimenti peso teorico),
+  // mai il vecchio Obiettivo di Produzione salvato (qui 2 x 260).
+  assert.ok(!('portionsCount' in payload.variant) && !('gramsPerPortion' in payload.variant), 'nessun vecchio Obiettivo');
+  assert.deepStrictEqual(payload.variant.resa.dichiarata, null, 'resa non dichiarata');
   assert.strictEqual(payload.variant.note, 'prova 3');
 });
 

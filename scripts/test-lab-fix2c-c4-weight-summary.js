@@ -97,7 +97,7 @@ const CLIENT_SRC = [
   // UX dopo la validazione: azioni verso il LAB nella vista della Ricetta.
   'function curLab(recipe)', 'function bozzaVuota(v)', 'function findDependentsOfVariant(variantId)', 'function prontaRiapribileMotivo(recipe,vv)', 'function correggibileInPagina(recipe,vv)', 'function renderAzioniLabRicetta(recipe,vv)', 'function renderProdRecipe(recipe)',
   'function goToNewProductionSession(sessionId)', 'function isHighlightedProductionSession(id)', 'function revealProductionHighlight()',
-].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n');
+].map(extractFunction).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g)).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'target');
 
 
 function fixtureRecipes(opts = {}) {
@@ -240,7 +240,8 @@ const sansEstimate = r => { const c = { ...r }; delete c.referenceDataUsed; retu
       c.api.render();
       const h = c.last.html;
       assert.ok(/rw-finished">1\.?037,6 g<\/div>/.test(h), p + '/' + g + ' peso finito');
-      assert.ok(h.includes('rw-declared">—<'), 'target dichiarato assente');
+      // A6: il vecchio Obiettivo non compare piu' nell'intestazione, qualunque valore abbia.
+      assert.ok(!h.includes('rw-declared') && h.includes('rw-yield">non dichiarata<'), 'resa della ricetta, nessun vecchio Obiettivo');
       assert.ok(/Peso finito teorico: 1\.?037,6 g · peso a crudo 1\.?120 g/.test(vis(h)));
       assert.deepStrictEqual([...h.matchAll(/<td class="ing-pct">([^<]*)<\/td>/g)].map(m => m[1]), ['73.6%', '13.4%', '7.1%', '5.4%', '0.5%']);
       assert.ok(!h.includes('rw-estimate'), 'conversioni confermate: nessuna stima');
@@ -270,35 +271,46 @@ const sansEstimate = r => { const c = { ...r }; delete c.referenceDataUsed; retu
     assert.ok(/1\.?037,6 g<\/strong> <span class="rw-estimate">\(stima\)<\/span>/.test(h), 'stima nel riepilogo');
   });
 
-  await test('Q1. Calcolo rapido: precompila solo i valori impostati, gli altri restano vuoti (0/0, 0/85,5, 12/0, 12/85,5, 4/200)', async () => {
-    const EXP = { '0/0': ['', ''], '0/85.5': ['', '85.5'], '12/0': ['12', ''], '12/85.5': ['12', '85.5'], '4/200': ['4', '200'], '"0"/"0"': ['', ''], 'null/null': ['', ''] };
+  // A6 (decisione della fondatrice): Calcolo rapido e Manda in Produzione partono da
+  // «Come da ricetta» (fattore esattamente 1) e non leggono piu' il vecchio Obiettivo
+  // di Produzione salvato, qualunque valore abbia (0/0, 0/85,5, 12/0, 12/85,5, 4/200).
+  await test('Q1. Calcolo rapido: parte sempre da «Come da ricetta», mai dal vecchio Obiettivo salvato (0/0, 0/85,5, 12/0, 12/85,5, 4/200)', async () => {
     for (const [p, g, key] of [[0, 0, '0/0'], [0, 85.5, '0/85.5'], [12, 0, '12/0'], [12, 85.5, '12/85.5'], [4, 200, '4/200'], ['0', '0', '"0"/"0"'], [null, null, 'null/null']]) {
       freshDb();
       const c = makeClient(handler);
       Object.assign(c.S.recipes[0].validatedVariants[0], { portionsCount: p, gramsPerPortion: g });
       const prima = JSON.stringify(c.S.recipes);
       c.api.openQuickCalc('rT', 'vT');
-      assert.deepStrictEqual([c.S.quickCalc.portions, c.S.quickCalc.gpp], EXP[key], key);
+      assert.deepStrictEqual([c.S.quickCalc.modo, c.S.quickCalc.portions, c.S.quickCalc.gpp], ['ricetta', '', ''], key);
       const h = c.last.html;
-      assert.ok(h.includes(`id="quick-calc-portions" type="text" inputmode="decimal" autocomplete="off" value="${EXP[key][0]}"`), key + ' campo porzioni');
-      assert.ok(h.includes(`id="quick-calc-gpp" type="text" inputmode="decimal" autocomplete="off" value="${EXP[key][1]}"`), key + ' campo g/porz');
-      assert.strictEqual(h.includes('id="qc-send"'), key === '12/85.5' || key === '4/200', key + ' Manda in Produzione solo con valori validi');
+      assert.ok(h.includes('id="quick-calc-portions" class="tp-portions" value=""'), key + ' campo porzioni vuoto');
+      assert.ok(h.includes('id="quick-calc-gpp" class="tp-gpp" value=""'), key + ' campo g/porz vuoto');
+      assert.ok(h.includes('id="qc-send"'), key + ' «Come da ricetta» e\' un obiettivo valido');
+      assert.ok(h.includes('<strong class="qc-obiettivo">Come da ricetta</strong>'), key);
       assert.strictEqual(JSON.stringify(c.S.recipes), prima, 'Ricetta attiva intatta');
     }
   });
 
-  await test('Q2. Manda in Produzione invariato: senza valori validi nessuna Sessione; con valori inseriti dallo chef la Sessione parte', async () => {
+  await test('Q2. Manda in Produzione: «Come da ricetta» crea una Sessione con fattore 1; con porzioni e g inseriti dallo chef la Sessione usa quel target', async () => {
     let fake = freshDb();
     let c = makeClient(handler);
-    Object.assign(c.S.recipes[0].validatedVariants[0], { portionsCount: 0, gramsPerPortion: 0 });
+    Object.assign(c.S.recipes[0].validatedVariants[0], { portionsCount: 4, gramsPerPortion: 200 });
     c.api.openQuickCalc('rT', 'vT');
     c.api.sendQuickCalcToProduction();
-    assert.strictEqual(c.S.pendingMandaInProduzione, null, 'campi vuoti: il modale non si apre');
-    assert.strictEqual((fake.tables.production_sessions || []).length, 0);
+    assert.strictEqual(c.S.pendingMandaInProduzione.modo, 'ricetta', 'modale aperto su «Come da ricetta»');
+    await c.api.confirmMandaInProduzione();
+    assert.strictEqual(fake.tables.production_sessions.length, 1);
+    const t0 = fake.tables.production_sessions[0].snapshot.target;
+    assert.ok(Object.is(t0.scaleFactor, 1), 'fattore esattamente 1, il vecchio Obiettivo 4 x 200 non conta');
+    assert.strictEqual(t0.targetFinishedTotal, t0.baseExpectedFinishedTotal);
+    fake = freshDb();
+    c = makeClient(handler);
+    Object.assign(c.S.recipes[0].validatedVariants[0], { portionsCount: 0, gramsPerPortion: 0 });
+    c.api.openQuickCalc('rT', 'vT');
     c.api.onQuickCalcInput('portions', '6');
     c.api.onQuickCalcInput('gpp', '150');
     c.api.sendQuickCalcToProduction();
-    assert.deepStrictEqual([c.S.pendingMandaInProduzione.portions, c.S.pendingMandaInProduzione.gpp], ['6', '150']);
+    assert.deepStrictEqual([c.S.pendingMandaInProduzione.modo, c.S.pendingMandaInProduzione.portions, c.S.pendingMandaInProduzione.gpp], ['porzioni', '6', '150']);
     await c.api.confirmMandaInProduzione();
     assert.strictEqual(fake.tables.production_sessions.length, 1);
     assert.strictEqual(fake.tables.production_sessions[0].snapshot.target.targetFinishedTotal, 900);
@@ -312,9 +324,9 @@ const sansEstimate = r => { const c = { ...r }; delete c.referenceDataUsed; retu
     assert.ok(!/computeSessionScaling|portionsCount|gramsPerPortion/.test(f));
     const sha = s => require('crypto').createHash('sha256').update(s).digest('hex').slice(0, 16);
     const expect = {
-      'function computeSessionScaling(input)': 'ff44a92ee6881ba1', 'function computeFormulationWeights(ingredients,resolveFact)': "f481a42d06c68c3a",
-      'function openMandaInProduzione(recipeId,variantId,target)': "2baefc3293ba4b72", 'async function confirmMandaInProduzione()': "36ec9ce863243968",
-      'function computeQuickCalc(recipe,vv,portionsText,gppText)': "1d5d1bb76a0d72ce", 'function sendQuickCalcToProduction()': "7568a463d6f6d2f4",
+      'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function computeFormulationWeights(ingredients,resolveFact)': "f481a42d06c68c3a",
+      'function openMandaInProduzione(recipeId,variantId,target)': "90e454267c11d497" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'async function confirmMandaInProduzione()': "90089d12b44525eb" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
+      'function computeQuickCalc(recipe,vv,portionsText,gppText)': "0989b0214ccafd79" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function sendQuickCalcToProduction()': "674cba375d68c383" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
     };
     for (const [m, h] of Object.entries(expect)) assert.strictEqual(sha(extractFunction(m)), h, 'cambiato: ' + m);
   });
