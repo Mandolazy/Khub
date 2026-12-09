@@ -10,7 +10,7 @@ Legenda:
 ## 1. Versione in Production
 
 - **Rilascio del 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. Collaudo in Production della fondatrice: da completare [C].
-- **Deploy per il ripristino:** il deployment Production precedente al rilascio è quello del commit `fcd1b2a` (`khub-3ab7d9yfz-michela-s-projects1.vercel.app`, creato il 6/12/2026 18:43 UTC), con codice applicativo identico ad `a2ad7dc` [V, dagli stati di deployment su GitHub]. Ripristino: in Vercel, rimettere in Production quel deployment; i dati creati con A6 restano leggibili dalla versione precedente [V, codice].
+- **Deploy per il ripristino:** `ArVTZZPkQ` — commit `fcd1b2a`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di A6, dominio `khub-gold.vercel.app` [F, pannello Vercel, 9/12]; indirizzo del deployment `khub-3ab7d9yfz-michela-s-projects1.vercel.app`, creato il 6/12/2026 18:43 UTC [V, GitHub]. Codice applicativo identico ad `a2ad7dc`. Ripristino: in Vercel, rimettere in Production quel deployment; i dati creati con A6 restano leggibili dalla versione precedente [V, codice].
 - Versioni precedenti: `a2ad7dc` (rilascio del 26/11/2026, fast-forward da `5438639`, senza Preview) [V]; il 6/12/2026 `main` ha ricevuto solo i documenti del protocollo (`fcd1b2a`) [V]. Deploy più vecchio per il rollback: `J9JmVm4Pa` (commit `5438639`) [F].
 
 ## 2. Architettura e ambienti
