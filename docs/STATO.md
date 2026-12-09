@@ -1,6 +1,6 @@
 # KHUB — Stato del progetto
 
-**Aggiornato al:** 9 dicembre 2026 (collaudo di 3a).
+**Aggiornato al:** 9 dicembre 2026 (rilascio di 3b).
 
 Legenda:
 - **[V]** verificato direttamente in una sessione Claude Code (repository, codice, test);
@@ -9,6 +9,8 @@ Legenda:
 
 ## 1. Versione in Production
 
+- **Rilascio del 9/12/2026 (notte): 3b, rivalutazione delle osservazioni del Consulto** — commit `7910986` e `915735a` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `646f300` (DECISIONI C5, E12) [V]. Modifiche a `khub_mvp.html` e `api/chat.js` (istruzioni e messaggio del Consulto); nessuna modifica allo schema del database, alle configurazioni, a MichelinAI o a Idee [V]. Prima del rilascio: nuovo backup del database Production effettuato e verificato [F, 9/12]; `main` invariato e nessuna sessione o branch concorrente [V]. **Implementato e pubblicato; collaudo funzionale con AI reale in attesa** [V/F].
+- **Deploy per il ripristino di 3b:** il deployment Production di `main` `646f300` (3a chiuso), «Ready» e «Current» prima del rilascio di 3b [F, pannello Vercel, 9/12]; indirizzo `khub-mzfk562fm-michela-s-projects1.vercel.app`, creato il 9/12/2026 23:13 UTC [V, GitHub]. Identificativo breve del deployment in Vercel non riportato in questa sessione [C]. Ripristino: in Vercel, rimettere in Production quel deployment. Il ripristino del codice **non** riporta le osservazioni del Consulto allo stato precedente: la versione precedente le legge correttamente (le osservazioni chiuse compaiono in «Risolte / evolute»; i campi aggiunti al contenuto vengono ignorati) [V, codice]; per tornare allo stato precedente dei dati serve il backup del 9/12 [F].
 - **Rilascio del 9/12/2026 (sera): 3a, clic persi e salvataggio automatico** — commit `b3fbbec` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `39d9869` (DECISIONI E12) [V]. Solo interfaccia (`khub_mvp.html`): nessuna modifica al database, alle configurazioni, al server o alla logica AI [V]. Pubblicato in Production con il commit `ce3dc42` (codice di `b3fbbec` più i documenti) [V, GitHub]. **Collaudo funzionale in Production concluso con esito positivo per le verifiche principali; 3a chiuso con limiti residui documentati** [F, 9/12] (dettaglio al §3).
 - **Deploy per il ripristino di 3a:** `16CEzDHok` — commit `39d9869`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di 3a [F, pannello Vercel, 9/12]. Ripristino: in Vercel, rimettere in Production quel deployment; 3a non cambia i dati salvati né il loro formato [V, codice].
 - **Rilascio precedente, 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più l'aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. **Collaudo funzionale in Production concluso con esito positivo; A6 chiuso** [F, 9/12] (dettaglio al §3); documenti aggiornati in `39d9869`.
@@ -48,7 +50,12 @@ Legenda:
 **Anomalie note (analizzate, non ancora corrette)** [V]:
 - **Resa:** l'anomalia dei due sistemi (resa dichiarata e «Obiettivo di Produzione») è corretta da A6 in Produzione, Calcolo rapido, PDF, Schede, Storico, importazione e contesto AI [V]; resta solo in **Condividi**.
 - **Condividi:** possibile residuo dell'architettura precedente (DECISIONI A9); usa ancora i vecchi valori Porzioni/G per porzione; nessun intervento previsto.
-- **Consulto:** le osservazioni precedenti non vengono rivalutate; quelle risolte restano aperte e visibili. Audit Consulto del 5/12; decisione C5.
+- **Consulto:** le osservazioni precedenti non venivano rivalutate; quelle risolte restavano aperte e visibili (audit Consulto del 5/12; decisione C5). **Corretta da 3b** (rilascio del 9/12) [V, codice, test e demo locale con risposte simulate]; **collaudo in Production con AI reale in attesa** [C]. Comportamento:
+  - il Consulto riceve a parte le proprie osservazioni aperte e non confermate (codici C1, C2…, nessun identificativo) e indica per ciascuna risolta, aggiornata, pertinente o superata, con motivazione; ogni osservazione indica se si verifica dalla ricetta o in cucina; decisioni confermate e osservazioni di MichelinAI restano contesto e non vengono modificate [V];
+  - le regole sono applicate da KHUB: «risolta» solo per osservazioni verificabili dalla ricetta; un'osservazione già classificata «cucina» non si riclassifica e si chiude solo come superata; motivazione obbligatoria; «aggiornata» crea una nuova osservazione collegata alla precedente [V];
+  - risultato scartato se durante il Consulto cambiano ingredienti, passaggi, porzioni, note, nome della Ricetta o resa dichiarata con la sua unità [V];
+  - salvataggio non confermato: il risultato resta in pagina con gli stessi identificativi, «Non salvato · Riprova» (salvataggio di 3a) e «Consulto effettuato · non ancora salvato» nel pannello; il nuovo tentativo salva senza nuova chiamata AI; nessuna duplicazione anche se il server aveva già scritto (verificato con risposta del server persa nella demo locale) [V].
+  Limiti residui: non verificato con l'AI reale [C]; le osservazioni esistenti non ancora classificate possono essere classificate «ricetta» e chiuse al primo Consulto [V, codice]; una chiusura errata dell'AI non si annulla dall'interfaccia (per C5 nessuna chiusura o riapertura manuale), motivazione e storico restano visibili [V]; chiudendo la pagina confermando l'avviso del browser un Consulto non ancora salvato si perde, come ogni modifica non salvata (limite di 3a) [V, codice].
 - **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi. **Corretta da 3a** (rilascio del 9/12, `b3fbbec`), compresa la finestra di 3 secondi dopo la validazione in cui una modifica non veniva salvata [V, codice e test]. **Collaudo in Production positivo, 3a chiuso** [F, 9/12]. Verifiche superate [F]: Nuovo Consulto al primo clic dopo una modifica; aggiunta di un ingrediente al primo clic dopo una modifica; avviso del browser con modifiche non ancora salvate; modifiche presenti dopo «Salvato» e ricaricamento; ricaricamento senza avviso dopo il salvataggio; riordinamento dei passaggi nella Direzione 3 con persistenza del nuovo ordine.
   Limiti residui, non bloccanti, nessuna correzione autorizzata in questa fase [F]:
   - passando direttamente da un campo di compilazione a un altro subito dopo una modifica serve un secondo clic (comportamento precedente, confermato nel collaudo) [F];
@@ -102,9 +109,14 @@ Legenda:
 
 ## 7. Test
 
-**Suite ordinaria:** 72 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
+**Suite ordinaria:** 73 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
 
-Esito di riferimento al 9/12 su `b3fbbec` (3a) [V]:
+Esito di riferimento al 9/12 su `915735a` (3b) [V]:
+- **72 superate**, compreso il nuovo `test-3b-consulto-rivalutazione` (18 casi, risposte AI simulate; tutti falliscono su `646f300`; R18 descrive anche un comportamento già presente nella prima versione di 3b);
+- **1 fallita nota:** `test-m2-contract`, contratto superato (stesso controllo di prima).
+- Rispetto a `b3fbbec` cambiano il test nuovo, le impronte e gli elenchi delle funzioni modificate e i simulatori del Consulto; in `test-m1` e `test-p2-continuita-consulto` i controlli sul vecchio ripristino del Consulto descrivono il nuovo comportamento autorizzato (risultato in pagina «Non salvato · Riprova»).
+
+Esito precedente al 9/12 su `b3fbbec` (3a) [V]:
 - **71 superate**, compreso il nuovo `test-3a-clic-salvataggio` (18 casi: 17 falliscono sul codice precedente, uno è un controllo di conservazione; parte nel browser sulla demo locale, dati sintetici, nessuna AI);
 - **1 fallita nota:** `test-m2-contract`, contratto superato.
 - Rispetto a `8239df3` (A6: 70 superate) cambiano solo il test nuovo e gli elenchi delle funzioni modificate in `test-fase1a-l3-storico` e `test-preview-direzione-3`.
@@ -122,7 +134,7 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production positivo; **chiuso**.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio, in due interventi (DECISIONI E12, C5):
    - **3a** — clic persi e salvataggio automatico: integrato in `main` e rilasciato il 9/12/2026; collaudo in Production positivo; **chiuso** con limiti residui documentati (§3);
-   - **3b** — rivalutazione delle osservazioni del Consulto: soluzione approvata (C5); **piano tecnico in preparazione**, implementazione solo con autorizzazione.
+   - **3b** — rivalutazione delle osservazioni del Consulto (C5): integrato in `main` e rilasciato il 9/12/2026; **collaudo funzionale con AI reale in attesa** (caso di riferimento «senza zucchero»); non ancora chiuso.
 4. Collaudo delle correzioni.
 5. Ripresa dello sviluppo delle funzionalità.
 
