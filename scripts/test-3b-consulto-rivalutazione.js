@@ -6,10 +6,15 @@
  * intercettata per leggere cosa riceverebbe il modello. Funzioni client reali
  * estratte da khub_mvp.html; lib/reconciliation.js e lib/baseline.js reali.
  *
- * Sul codice precedente (main 646f300) falliscono tutti i casi. R10 e R12
- * descrivono anche protezioni gia' presenti prima (decisioni confermate e
- * osservazioni di MichelinAI intatte; ripristino locale in caso di
- * salvataggio fallito), estese qui alle rivalutazioni.
+ * Sul codice precedente (main 646f300) falliscono tutti i casi. R10
+ * descrive anche protezioni gia' presenti prima (decisioni confermate e
+ * osservazioni di MichelinAI intatte), estese qui alle rivalutazioni.
+ * R12 e R14-R18 (correzione autorizzata dalla fondatrice): salvataggio non
+ * confermato -> il risultato resta nella pagina come «Non salvato · Riprova»
+ * (coda di salvataggio reale di 3a), nuovo tentativo senza nuova chiamata AI,
+ * stessi identificativi, nessuna duplicazione; controllo «Ricetta cambiata»
+ * esteso a nome e resa dichiarata. Falliscono sulla prima versione di 3b
+ * (7910986), che ripristinava lo stato precedente.
  * Uso: node scripts/test-3b-consulto-rivalutazione.js
  */
 'use strict';
@@ -54,6 +59,7 @@ let CLIENT_M1;
 try {
   CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()',
     'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)',
+    'function improntaConsulto(recipe,v)', 'function consultoNonSalvato(variantId)', 'function aggiornaConsultiSalvati()',
     'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)',
     'function hasM1(v)', 'function hasConsulto(v)',
     'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
@@ -73,11 +79,69 @@ function makeClient(recipe, replies, opts = {}) {
     var S={recipes:[], m1Loading:false, m1LoadingKey:null, m1Error:{}};
     function render(){} function toast(m){ log.toast=m; } function autosave(){}
     async function saveToSupabase(r){ log.saves++; log.salvati.push(JSON.parse(JSON.stringify(r))); return opts.saveFails ? false : true; }
+    const _statoSalvataggio={}; const _consultoNonSalvato={};
+    function statoSalvataggio(id){ return _statoSalvataggio[id]||(_statoSalvataggio[id]={modifiche:0,salvate:0,errore:false,inCorso:null,prossimo:null}); }
     ${CLIENT_M1}
     return { S, runM1, applicaRivalutazioniConsulto };`)(fetch, log, KhubBaseline, KhubReconciliation, opts, { error() {}, warn() {}, log() {} });
   api.S.recipes = [recipe];
   return { api, log, lab: () => api.S.recipes[0].labVersions[0] };
 }
+// ── Client con la coda di salvataggio REALE di 3a e un server simulato ──
+// Il server scrive come api/chat.js: testo del Consulto sulla variante, poi
+// osservazioni con upsert per identificativo (mai cancellate). Esiti per invio:
+// 'ok'; 'rifiutato' (nulla scritto, risposta di errore); 'rispostaPersa'
+// (tutto scritto, ma la pagina riceve un errore: rete o timeout).
+let CODA_3A = null;
+try {
+  CODA_3A = ['function statoSalvataggio(id)', 'function ricettaNonSalvata(id)', 'function ciSonoModificheNonSalvate()',
+    'function salvaInCoda(recipe)', 'function avviaSalvataggio(id,recipe)', 'function aggiornaIndicatoreSalvataggio(appenaSalvato)',
+    'function riprovaSalvataggi()', 'function autosave(id)', 'function programmaSalvataggio(id,ms)'].map(extract).join('\n');
+} catch (e) { console.log('  (coda di 3a assente: ' + e.message + ')'); }
+function makeClientCoda(recipe, replies, esiti, opts = {}) {
+  if (!CLIENT_M1 || !CODA_3A) throw new Error('funzioni assenti');
+  const db = { l2: new Map(), testo: recipe.labVersions[0].m1ReadingText || null, note: recipe.labVersions[0].note, steps: clone(recipe.labVersions[0].steps) };
+  recipe.labVersions[0].l2Items.forEach(x => db.l2.set(x.id, clone(x)));
+  const log = { payloads: [], invii: [], toast: null, renders: 0, salvato: 0, cancello: null };
+  const el = { innerHTML: '', attrs: {}, onclick: null, cls: new Set(),
+    setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+    classList: { add: (...c) => c.forEach(x => el.cls.add(x)), remove: (...c) => c.forEach(x => el.cls.delete(x)), contains: c => el.cls.has(c) } };
+  const fetch = async (u, o) => {
+    log.payloads.push(JSON.parse(o.body));
+    if (opts.duranteLaChiamata) opts.duranteLaChiamata(api);
+    const t = replies[log.payloads.length - 1];
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: t }] }) };
+  };
+  async function server(r) {
+    const inviato = clone(r), v = inviato.labVersions[0];
+    log.invii.push(inviato);
+    if (log.cancello) await log.cancello.promise;
+    const esito = esiti.length ? esiti.shift() : 'ok';
+    if (esito === 'rifiutato') return false;
+    db.testo = v.m1ReadingText || null; db.note = v.note; db.steps = clone(v.steps);
+    (v.l2Items || []).forEach(x => db.l2.set(x.id, clone(x))); // upsert per id
+    return esito !== 'rispostaPersa';
+  }
+  const api = new Function('fetch', 'log', 'KhubBaseline', 'KhubReconciliation', 'opts', 'console', 'document', '_inviaSalvataggio', `
+    var S={recipes:[], m1Loading:false, m1LoadingKey:null, m1Error:{}};
+    var _saveTimer={}, _saveLocked=false, _saveIndicatorTimer=null;
+    function render(){ log.renders++; } function toast(m){ log.toast=m; } function showSaveIndicator(){ log.salvato++; }
+    const _statoSalvataggio={}; const _consultoNonSalvato={};
+    ${CODA_3A}
+    var saveToSupabase=salvaInCoda;
+    ${CLIENT_M1}
+    return { S, runM1, upLab, consultoNonSalvato, ricettaNonSalvata, riprovaSalvataggi };`)(fetch, log, KhubBaseline, KhubReconciliation, opts, { error() {}, warn() {}, log() {} }, { getElementById: () => el }, server);
+  api.S.recipes = [recipe];
+  // «Ricarica la pagina»: osservazioni e testo come li restituirebbe il database.
+  const ricarica = () => ({ l2Items: [...db.l2.values()].map(clone), m1ReadingText: db.testo, note: db.note, steps: clone(db.steps) });
+  const cancello = () => { let apri; log.cancello = { promise: new Promise(r => { apri = r; }) }; return () => { const c = log.cancello; log.cancello = null; apri(); return c; }; };
+  return { api, log, el, db, ricarica, cancello, lab: () => api.S.recipes[0].labVersions[0] };
+}
+const perId = a => a.slice().sort((x, y) => x.id < y.id ? -1 : 1);
+const attendi = ms => new Promise(r => setTimeout(r, ms));
+const finche = async (cond, max = 3000) => { const t0 = Date.now(); while (!cond()) { if (Date.now() - t0 > max) throw new Error('condizione non raggiunta'); await attendi(10); } };
+const RIVALUTAZIONE_DOPPIA = () => [oss('l2a', 'A', 'Testo A.', { content: { label: 'A', text: 'Testo A.', verifica: 'ricetta' } }), oss('l2b', 'B', 'Testo B.', { content: { label: 'B', text: 'Testo B.', verifica: 'ricetta' } })];
+const RISPOSTA_DOPPIA = () => M1('Nuovo.', [{ label: 'N', content: 'Nuova.', verifica: 'ricetta' }], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'm' }, { ref: 'C2', esito: 'aggiornata', verifica: 'ricetta', motivo: 'm', label: 'B2', content: 'T2.' }]);
+
 const oss = (id, label, text, extra) => Object.assign({ id, operationalState: 'unengaged', decisionState: 'none', provenanceType: 'm1', content: { label, text }, evidence: null, sourceL2ItemId: null, baselineHash: 'h0', baselineContext: {} }, extra || {});
 const DECISIONE = { id: 'l2conf', operationalState: 'open', decisionState: 'confirmed', provenanceType: 'm1', content: { label: 'Burro', text: 'Burro a fine cottura: decisione dello chef.' }, evidence: 'chef', baselineHash: 'h0', baselineContext: {} };
 const DA_MICHELINAI = { id: 'l2m2', operationalState: 'open', decisionState: 'none', provenanceType: 'm2', content: { label: 'Glassa', text: 'Valutare una glassa.' }, evidence: null, baselineHash: 'h0', baselineContext: {} };
@@ -253,17 +317,134 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     assert.strictEqual(dopo.l2Items.find(x => x.content.label === 'N').content.verifica, 'cucina', 'nuova osservazione con la verifica');
   });
 
-  await test('R12. salvataggio fallito: ripristino LOCALE completo (stati delle osservazioni rivalutate, nuove rimosse, testo precedente)', async () => {
-    const l2 = [oss('l2a', 'A', 'Testo A.', { content: { label: 'A', text: 'Testo A.', verifica: 'ricetta' } }), oss('l2b', 'B', 'Testo B.', { content: { label: 'B', text: 'Testo B.', verifica: 'ricetta' } })];
+  await test('R12. salvataggio non riuscito: il risultato resta in pagina «Non salvato · Riprova»; il nuovo tentativo salva lo stesso risultato senza nuova chiamata AI', async () => {
+    const l2 = RIVALUTAZIONE_DOPPIA();
     const rec = ricetta(['Cuocere.'], l2); rec.labVersions[0].m1ReadingText = 'Precedente.';
-    const c = makeClient(rec, [M1('Nuovo.', [{ label: 'N', content: 'Nuova.', verifica: 'ricetta' }], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'm' }, { ref: 'C2', esito: 'aggiornata', verifica: 'ricetta', motivo: 'm', label: 'B2', content: 'T2.' }])], { saveFails: true });
+    const c = makeClientCoda(rec, [RISPOSTA_DOPPIA()], ['rifiutato']);
     await c.api.runM1('rT');
-    assert.deepStrictEqual(c.lab().l2Items, l2, 'stati e contenuti precedenti ripristinati, nuove rimosse');
-    assert.strictEqual(c.lab().m1ReadingText, 'Precedente.');
-    assert.match(c.api.S.m1Error.vT, /Salvataggio del Consulto non riuscito/);
-    // Cosa e' stato INVIATO al server (e potrebbe essere stato scritto in parte, salvataggio non transazionale):
-    const inviato = c.log.salvati[0].labVersions[0];
-    assert.strictEqual(inviato.l2Items.length, 4, 'l\'invio conteneva rivalutazioni e osservazioni nuove');
+    const pagina = clone(c.lab().l2Items);
+    assert.strictEqual(pagina.length, 4, 'rivalutate, successore e nuova restano in pagina');
+    assert.strictEqual(pagina.find(x => x.id === 'l2a').operationalState, 'resolved');
+    assert.strictEqual(pagina.find(x => x.id === 'l2b').operationalState, 'superseded');
+    assert.strictEqual(c.lab().m1ReadingText, 'Nuovo.');
+    assert.strictEqual(c.api.S.m1Error.vT, null, 'nessun errore del Consulto (il suo «Riprova» rifarebbe la chiamata AI)');
+    assert.strictEqual(c.api.S.m1Loading, false);
+    assert.match(c.log.toast, /non ancora salvato/);
+    assert.match(c.el.innerHTML, /Non salvato · Riprova/, 'indicatore di 3a');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), true, 'pannello: «non ancora salvato»');
+    assert.strictEqual(c.api.ricettaNonSalvata('rT'), true, 'modifiche non salvate: avviso del browser alla chiusura');
+    assert.strictEqual(c.log.salvato, 0, '«Salvato» mai mostrato');
+    assert.deepStrictEqual(perId(c.ricarica().l2Items), perId(l2), 'database invariato (nulla scritto)');
+    // Nuovo tentativo (tocco su «Non salvato · Riprova»): solo salvataggio.
+    const rendersPrima = c.log.renders;
+    c.el.onclick();
+    await finche(() => !c.api.ricettaNonSalvata('rT'));
+    assert.strictEqual(c.log.payloads.length, 1, 'nessuna nuova chiamata AI');
+    assert.deepStrictEqual(perId(c.ricarica().l2Items), perId(pagina), 'database = pagina, stessi identificativi');
+    assert.strictEqual(c.ricarica().m1ReadingText, 'Nuovo.');
+    assert.deepStrictEqual(c.lab().l2Items, pagina, 'pagina invariata');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), false);
+    assert.ok(!c.el.cls.has('errore') && c.log.salvato === 1, '«Salvato» solo dopo la conferma del server');
+    assert.ok(c.log.renders > rendersPrima, 'pannello ridisegnato dopo la conferma');
+  });
+
+  await test('R14. risposta del server persa: il primo invio e\' gia\' scritto; dopo il nuovo tentativo e il ricaricamento nessuna duplicazione, osservazione aggiornata non riaperta', async () => {
+    const l2 = RIVALUTAZIONE_DOPPIA();
+    const c = makeClientCoda(ricetta(['Cuocere.'], l2), [RISPOSTA_DOPPIA()], ['rispostaPersa', 'ok']);
+    await c.api.runM1('rT');
+    assert.strictEqual(c.db.l2.size, 4, 'il server aveva gia\' scritto il primo invio');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), true, 'la pagina non lo dichiara salvato');
+    assert.match(c.el.innerHTML, /Non salvato · Riprova/);
+    c.api.riprovaSalvataggi(); // come al ritorno della rete o al tocco su «Riprova»
+    await finche(() => !c.api.ricettaNonSalvata('rT'));
+    assert.strictEqual(c.log.invii.length, 2);
+    assert.deepStrictEqual(c.log.invii[1].labVersions[0].l2Items.map(x => x.id), c.log.invii[0].labVersions[0].l2Items.map(x => x.id), 'stessi identificativi nei due invii');
+    const dopo = c.ricarica();
+    assert.strictEqual(dopo.l2Items.length, 4, 'nessuna duplicazione dopo il ricaricamento');
+    assert.strictEqual(new Set(dopo.l2Items.map(x => x.content.label)).size, 4, 'nessuna osservazione ripetuta');
+    assert.strictEqual(dopo.l2Items.find(x => x.id === 'l2b').operationalState, 'superseded', 'l\'originale aggiornata non e\' riaperta');
+    assert.strictEqual(dopo.l2Items.filter(x => x.sourceL2ItemId === 'l2b').length, 1, 'un solo successore');
+    assert.deepStrictEqual(perId(dopo.l2Items), perId(c.lab().l2Items), 'database = pagina');
+    assert.strictEqual(c.log.payloads.length, 1, 'nessuna nuova chiamata AI');
+  });
+
+  await test('R15. modifiche della Ricetta durante e dopo il salvataggio non riuscito: nessuna sovrascrittura, tutto salvato insieme', async () => {
+    const l2 = RIVALUTAZIONE_DOPPIA();
+    const c = makeClientCoda(ricetta(['Cuocere.'], l2), [RISPOSTA_DOPPIA()], ['rifiutato', 'ok']);
+    const apri = c.cancello();
+    const corsa = c.api.runM1('rT');
+    await finche(() => c.log.invii.length === 1); // salvataggio del Consulto in corso
+    c.api.upLab('rT', lab => ({ ...lab, note: 'Nota scritta durante il salvataggio.' }));
+    apri();
+    await corsa;
+    assert.strictEqual(c.lab().note, 'Nota scritta durante il salvataggio.', 'modifica dello chef conservata');
+    assert.strictEqual(c.lab().l2Items.length, 4, 'risultato del Consulto conservato');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), true);
+    c.api.upLab('rT', lab => ({ ...lab, steps: ['Cuocere 20 minuti.'] })); // altra modifica dopo l'errore
+    await finche(() => !c.api.ricettaNonSalvata('rT')); // salvataggio automatico di 3a
+    const dopo = c.ricarica();
+    assert.strictEqual(dopo.note, 'Nota scritta durante il salvataggio.');
+    assert.deepStrictEqual(dopo.steps, ['Cuocere 20 minuti.']);
+    assert.deepStrictEqual(perId(dopo.l2Items), perId(c.lab().l2Items), 'Consulto e modifiche salvati insieme');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), false);
+    assert.strictEqual(c.log.payloads.length, 1);
+  });
+
+  await test('R16. nuovo Consulto con il precedente non ancora salvato: parte dallo stato in pagina, stessi identificativi, nessuna duplicazione', async () => {
+    const c = makeClientCoda(ricetta(['Cuocere.'], [oss('l2a', 'A', 'Testo A.', { content: { label: 'A', text: 'Testo A.', verifica: 'ricetta' } })]), [
+      M1('Primo.', [], [{ ref: 'C1', esito: 'aggiornata', verifica: 'ricetta', motivo: 'm', label: 'A2', content: 'Testo A2.' }]),
+      M1('Secondo.', [], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'corretto' }]),
+    ], ['rifiutato', 'ok']);
+    await c.api.runM1('rT');
+    const successore = c.lab().l2Items.find(x => x.sourceL2ItemId === 'l2a');
+    assert.ok(successore && c.api.consultoNonSalvato('vT'));
+    await c.api.runM1('rT');
+    assert.deepStrictEqual(c.log.payloads[1].rivalutare.map(x => x.label), ['A2'], 'il nuovo Consulto rivaluta il successore non ancora salvato');
+    await finche(() => !c.api.ricettaNonSalvata('rT'));
+    const dopo = c.ricarica();
+    assert.strictEqual(dopo.l2Items.length, 2, 'originale e successore, nessuna duplicazione');
+    assert.strictEqual(dopo.l2Items.find(x => x.id === 'l2a').operationalState, 'superseded');
+    assert.strictEqual(dopo.l2Items.find(x => x.id === successore.id).operationalState, 'resolved', 'stesso identificativo, chiuso dal secondo Consulto');
+    assert.strictEqual(dopo.m1ReadingText, 'Secondo.');
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), false);
+    assert.match(c.log.toast, /Consulto completato/);
+  });
+
+  await test('R17. Ricetta cambiata durante il Consulto: anche nome, resa dichiarata o sua unita\' -> risultato scartato', async () => {
+    const casi = { nome: a => { a.S.recipes[0].name = 'Torta di pere'; }, resa: a => { a.S.recipes[0].labVersions[0].declaredYieldQty = 1200; }, unita: a => { a.S.recipes[0].labVersions[0].declaredYieldUnit = 'pz'; } };
+    for (const [caso, cambia] of Object.entries(casi)) {
+      const rec = ricetta(['Cuocere.'], [oss('l2a', 'A', 'Testo A.', { content: { label: 'A', text: 'Testo A.', verifica: 'ricetta' } })]);
+      rec.labVersions[0].declaredYieldQty = 1000; rec.labVersions[0].declaredYieldUnit = 'g';
+      const prima = clone(rec.labVersions[0].l2Items);
+      const c = makeClient(rec, [M1('L.', [{ label: 'N', content: 'Nuova.' }], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'm' }])], { duranteLaChiamata: cambia });
+      await c.api.runM1('rT');
+      assert.match(c.log.toast, /scartato/, caso);
+      assert.deepStrictEqual(c.lab().l2Items, prima, caso + ': osservazioni invariate');
+      assert.strictEqual(c.log.saves, 0, caso + ': nulla salvato');
+    }
+    // Senza cambiamenti il Consulto e' applicato (il controllo non scarta a vuoto).
+    const rec = ricetta(['Cuocere.'], [oss('l2a', 'A', 'Testo A.', { content: { label: 'A', text: 'Testo A.', verifica: 'ricetta' } })]);
+    rec.labVersions[0].declaredYieldQty = 1000; rec.labVersions[0].declaredYieldUnit = 'g';
+    const c = makeClient(rec, [M1('L.', [], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'm' }])]);
+    await c.api.runM1('rT');
+    assert.strictEqual(c.lab().l2Items[0].operationalState, 'resolved');
+  });
+
+  await test('R18. il Consulto non e\' dichiarato completato ne\' salvato prima della conferma del server', async () => {
+    const c = makeClientCoda(ricetta(['Cuocere.'], RIVALUTAZIONE_DOPPIA()), [RISPOSTA_DOPPIA()], ['ok']);
+    const apri = c.cancello();
+    const corsa = c.api.runM1('rT');
+    await finche(() => c.log.invii.length === 1);
+    await attendi(20);
+    assert.strictEqual(c.log.toast, null, 'nessun messaggio di completamento durante il salvataggio');
+    assert.strictEqual(c.log.salvato, 0, 'nessun «Salvato» durante il salvataggio');
+    assert.strictEqual(c.api.ricettaNonSalvata('rT'), true, 'salvataggio in corso = non ancora salvato');
+    assert.strictEqual(c.api.S.m1Loading, true, 'Consulto ancora in corso (nessun nuovo Consulto in parallelo)');
+    apri();
+    await corsa;
+    assert.match(c.log.toast, /Consulto completato/);
+    assert.strictEqual(c.log.salvato, 1);
+    assert.strictEqual(c.api.consultoNonSalvato('vT'), false);
   });
 
   await test('R13. pannello del Consulto: «Da verificare in cucina» e motivo delle chiuse, sempre come testo', () => {
@@ -271,6 +452,7 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     const p = src.slice(src.indexOf("labSectionHeader(recipe.id,'primoConsulto'"), src.indexOf('P.media='));
     assert.ok(p.includes("verificaOsservazione(o)==='cucina'?' <span style=\"font-weight:500;color:var(--mid)\">· Da verificare in cucina</span>':''"));
     assert.ok(p.includes('${escAttr(o.content.chiusura.motivo)}'), 'motivo codificato come testo');
+    assert.ok(p.includes("Consulto effettuato${consultoNonSalvato(v.id)?' <span style=\"font-weight:500;color:var(--mid)\">· non ancora salvato</span>':''}"), 'pannello: «non ancora salvato» finche\' il server non conferma');
     assert.ok(!/pulsanteRiapri|riapriOsservazione|chiudiOsservazione/.test(src), 'nessun pulsante nuovo per chiudere o riaprire');
   });
 

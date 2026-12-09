@@ -290,7 +290,9 @@ test('khub_mvp.html: runM1() non muta mai ingredienti/steps della Ricetta (nessu
 test("khub_mvp.html: le mutazioni di stato in runM1() toccano solo l2Items/m1ReadingText, mai ingredients/steps", () => {
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
   const upLabCalls = fnBody.match(/upLab\(recipeId,lab=>\(\{[^}]*\}\)\)/g) || [];
-  assert.ok(upLabCalls.length >= 2, 'attese almeno 2 chiamate upLab (add + rollback), trovate ' + upLabCalls.length);
+  // 3b (decisione della fondatrice): nessun ripristino su salvataggio fallito, quindi
+  // la sola upLab del risultato; il controllo su ogni chiamata resta identico.
+  assert.ok(upLabCalls.length >= 1, 'attesa almeno 1 chiamata upLab (risultato del Consulto), trovate ' + upLabCalls.length);
   upLabCalls.forEach(call => {
     assert.match(call, /l2Items:/, 'una chiamata upLab in runM1 non tocca l2Items: ' + call);
     assert.doesNotMatch(call, /ingredients:/, 'una chiamata upLab in runM1 tocca ingredients: ' + call);
@@ -313,17 +315,15 @@ test('FIX 1: runM1() salva m1ReadingText NELLA STESSA upLab/save degli L2 (mai u
   assert.strictEqual(saveCalls, 1, 'atteso un solo saveToSupabase() in runM1, trovati ' + saveCalls);
 });
 
-test('FIX 1 (P2): rollback su save failure ripristina il testo del Consulto precedente insieme alla rimozione degli L2 aggiunti (nessuna prosa orfana)', () => {
+// 3b (decisione della fondatrice): sostituisce il ripristino su salvataggio fallito.
+// Testo e osservazioni restano insieme nella pagina (nessuna prosa orfana) e vengono
+// reinviati insieme dal salvataggio di 3a: nessun ripristino che separi testo e osservazioni.
+test('FIX 1 (3b): salvataggio fallito: testo e osservazioni del Consulto restano insieme in pagina, da salvare (nessun ripristino parziale)', () => {
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
-  assert.match(fnBody, /const testoPrecedente=labOra\.m1ReadingText\|\|null;/);
-  // 3b: il rollback ripristina l'elenco precedente intero (L2 aggiunti rimossi E stati delle
-  // osservazioni rivalutate ripristinati), nella stessa chiamata del testo precedente.
-  assert.match(fnBody, /const l2Precedenti=labOra\.l2Items\|\|\[\];/);
-  assert.match(
-    fnBody,
-    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:l2Precedenti,m1ReadingText:testoPrecedente\}\)\);/,
-    'il rollback deve ripristinare il testo precedente nella stessa chiamata che rimuove gli L2 appena aggiunti'
-  );
+  assert.doesNotMatch(fnBody, /l2Precedenti|testoPrecedente/, 'nessun ripristino dello stato precedente');
+  const ramo = fnBody.slice(fnBody.indexOf('if(!ok){'), fnBody.indexOf('const chiuse='));
+  assert.match(ramo, /_consultoNonSalvato\[variantId\]=\{recipeId,copre:statoSalvataggio\(recipeId\)\.modifiche\};/);
+  assert.doesNotMatch(ramo, /upLab\(|saveToSupabase\(|fetch\(/, 'nessuna modifica dello stato, nessun nuovo invio, nessuna chiamata AI');
 });
 
 test('FIX 1: m1ReadingText NON viene mai scritto/letto da costruisciPayloadM2 (mai memoria cognitiva)', () => {
@@ -356,11 +356,16 @@ test('FIX 2: il render del Primo Consulto divide le osservazioni m1 in attuali (
   assert.match(block, /Risolte \/ evolute/, 'la sezione risolte/evolute deve essere visivamente distinta, non assente');
 });
 
-test('khub_mvp.html: M1 non completato se saveToSupabase() fallisce (rollback esplicito, gate 4)', () => {
+// 3b (decisione della fondatrice): il gate 4 resta — il Consulto non e' dichiarato
+// completato/salvato senza la conferma del server — ma il risultato resta in pagina.
+test('khub_mvp.html: M1 non dichiarato completato se saveToSupabase() fallisce (gate 4); risultato in pagina «non ancora salvato»', () => {
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
   assert.match(fnBody, /const ok=await saveToSupabase\(fresh\);/);
   assert.match(fnBody, /if\(!ok\)\{/);
-  assert.match(fnBody, /throw new Error\('Salvataggio del Consulto non riuscito'\)/);
+  const ramo = fnBody.slice(fnBody.indexOf('if(!ok){'), fnBody.indexOf('const chiuse='));
+  assert.match(ramo, /non ancora salvato/);
+  assert.match(ramo, /return;/);
+  assert.ok(fnBody.indexOf("'Consulto completato") > fnBody.indexOf('if(!ok){'), '«Consulto completato» solo dopo la conferma del server');
 });
 
 test('khub_mvp.html: saveToSupabase() restituisce true/false, cosi\' runM1() puo\' verificare il gate 4', () => {

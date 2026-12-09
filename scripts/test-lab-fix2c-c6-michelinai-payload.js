@@ -34,7 +34,7 @@ async function loadHandler() {
 }
 const clone = x => JSON.parse(JSON.stringify(x));
 
-const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)',
+const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', /* 3b: impronta della Ricetta e stato del salvataggio (3a) */ 'function improntaConsulto(recipe,v)', 'function statoSalvataggio(id)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)',
   'function costruisciPayloadM2(recipeId, message, classification)', 'async function runM1(recipeId)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 
@@ -56,6 +56,7 @@ function makeClient(recipe) {
   const api = new Function('fetch', 'log', 'KhubBaseline', 'KhubReconciliation', `
     var S={recipes:[], m1Loading:false, m1LoadingKey:null, m1Error:{}};
     function render(){} function toast(){} function autosave(){} async function saveToSupabase(){ log.saves++; return true; }
+    const _statoSalvataggio={}; const _consultoNonSalvato={}; // 3b: stato del salvataggio (3a) usato da runM1
     ${SRC}
     return { S, runM1, costruisciPayloadM2 };`)(fetch, log, KhubBaseline, KhubReconciliation);
   api.S.recipes = [recipe];

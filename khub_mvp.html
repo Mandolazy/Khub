@@ -2646,6 +2646,7 @@ function aggiornaIndicatoreSalvataggio(appenaSalvato){
   if(el.classList.contains('errore')){
     el.classList.remove('errore','visible');el.removeAttribute('role');el.removeAttribute('title');el.onclick=null;
   }
+  if(appenaSalvato&&typeof aggiornaConsultiSalvati==='function')aggiornaConsultiSalvati(); // 3b
   if(appenaSalvato&&!ciSonoModificheNonSalvate())showSaveIndicator();
 }
 function riprovaSalvataggi(){
@@ -9076,6 +9077,35 @@ function osservazioneDaRivalutare(x){
 function verificaOsservazione(x){
   return verificaValida(x&&x.content&&x.content.verifica);
 }
+// Impronta della Ricetta per il Consulto: se cambia mentre si attende la
+// risposta, il risultato viene scartato (le rivalutazioni valgono solo per la
+// versione inviata). Ingredienti, passaggi, porzioni e note (baseline), piu'
+// nome della Ricetta e resa dichiarata con la sua unita'.
+function improntaConsulto(recipe,v){
+  return KhubReconciliation.computeCurrentBaseline(v).baseline_hash+'|'+JSON.stringify([
+    (recipe&&recipe.name)||'',
+    v&&v.declaredYieldQty!=null?v.declaredYieldQty:null,
+    v&&v.declaredYieldUnit!=null?v.declaredYieldUnit:null,
+  ]);
+}
+// Consulto il cui salvataggio non e' ancora confermato dal server: per
+// variante, la Ricetta e il numero di modifiche da coprire (vedi 3a,
+// statoSalvataggio). E' salvato quando un salvataggio successivo, riuscito,
+// copre quel numero.
+const _consultoNonSalvato={};
+function consultoNonSalvato(variantId){
+  const c=_consultoNonSalvato[variantId];
+  if(!c)return false;
+  const s=_statoSalvataggio[c.recipeId];
+  return !!s&&s.salvate<c.copre&&S.recipes.some(r=>r.id===c.recipeId);
+}
+// Dopo un salvataggio confermato: il pannello del Consulto smette di
+// indicare «non ancora salvato» solo ora.
+function aggiornaConsultiSalvati(){
+  const salvati=Object.keys(_consultoNonSalvato).filter(vid=>!consultoNonSalvato(vid));
+  salvati.forEach(vid=>{delete _consultoNonSalvato[vid];});
+  if(salvati.length)render();
+}
 // Pura: nessuna mutazione degli originali, nessuna rete, nessun salvataggio.
 function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando){
   const out={items:(l2Items||[]).slice(),successori:[],risolte:0,superate:0,aggiornate:0,ignorate:[]};
@@ -9154,7 +9184,7 @@ async function runM1(recipeId){
   // pagina: l'id non va all'AI) e Ricetta al momento dell'invio.
   const idRivalutare=(v.l2Items||[]).filter(osservazioneDaRivalutare).slice(0,40).map(x=>x.id);
   const refToId={};idRivalutare.forEach((id,n)=>{refToId['C'+(n+1)]=id;});
-  const baselineInvio=KhubReconciliation.computeCurrentBaseline(v);
+  const improntaInvio=improntaConsulto(recipe,v);
 
   S.m1Loading=true;S.m1LoadingKey=chiaveM1;S.m1Error[variantId]=null;render();
 
@@ -9198,10 +9228,11 @@ async function runM1(recipeId){
     // Controllo avanzato: la bozza potrebbe essere cambiata mentre si
     // attendeva la risposta AI. 3b: si confronta anche il contenuto della
     // Ricetta (come MichelinAI), non solo la bozza: le rivalutazioni valgono
-    // solo per la versione inviata. Se è cambiata, nulla viene salvato.
+    // solo per la versione inviata (compresi nome e resa dichiarata). Se è
+    // cambiata, nulla viene salvato.
     const recipeOra=R(recipeId);
     const labOra=recipeOra&&curLab(recipeOra);
-    if(!recipeOra||!labOra||labOra.id!==variantId||KhubReconciliation.computeCurrentBaseline(labOra).baseline_hash!==baselineInvio.baseline_hash){
+    if(!recipeOra||!labOra||labOra.id!==variantId||improntaConsulto(recipeOra,labOra)!==improntaInvio){
       toast('La Scheda o la bozza sono cambiate nel frattempo: risultato del Consulto scartato.','ti-alert-circle');
       S.m1Loading=false;S.m1LoadingKey=null;
       render();
@@ -9226,20 +9257,24 @@ async function runM1(recipeId){
     // P2: le osservazioni precedenti restano tutte, con stato e decisioni
     // invariati; il testo è quello dell'ultimo Consulto (sovrascritto).
     // 3b: osservazioni rivalutate (stesse posizioni), poi successori e nuove.
-    const testoPrecedente=labOra.m1ReadingText||null;
-    const l2Precedenti=labOra.l2Items||[];
     upLab(recipeId,lab=>({...lab,l2Items:[...rivalutazione.items,...rivalutazione.successori,...newL2],m1ReadingText:userText}));
     const fresh=R(recipeId);
+    delete _consultoNonSalvato[variantId];
     const ok=await saveToSupabase(fresh);
-    if(!ok){
-      // Persistenza fallita: rollback locale COMPLETO (osservazioni con i loro
-      // stati precedenti + prosa precedente) — questo Consulto NON è completato
-      // (gate 4). Il database potrebbe pero' aver gia' ricevuto una parte dei
-      // dati (salvataggio non transazionale): vedi docs, resoconto 3b.
-      upLab(recipeId,lab=>({...lab,l2Items:l2Precedenti,m1ReadingText:testoPrecedente}));
-      throw new Error('Salvataggio del Consulto non riuscito');
-    }
     S.m1Loading=false;S.m1LoadingKey=null;
+    if(!ok){
+      // 3b (decisione della fondatrice): salvataggio non confermato. Il
+      // risultato RESTA nella pagina, con gli stessi identificativi, ed e'
+      // segnalato come «Non salvato · Riprova» dal salvataggio di 3a, che lo
+      // reinvia (nessuna nuova chiamata AI). Il database converge cosi' sullo
+      // stesso risultato anche se il primo invio era gia' stato scritto (le
+      // osservazioni si aggiornano per identificativo). Nessun ripristino:
+      // non sovrascrive modifiche fatte nel frattempo.
+      _consultoNonSalvato[variantId]={recipeId,copre:statoSalvataggio(recipeId).modifiche};
+      toast('Consulto pronto ma non ancora salvato: il risultato resta in questa pagina. Tocca «Non salvato · Riprova».','ti-alert-circle');
+      render();
+      return;
+    }
     const chiuse=rivalutazione.risolte+rivalutazione.superate;
     const esitoRivalutazione=[chiuse?(chiuse===1?'1 osservazione chiusa':chiuse+' osservazioni chiuse'):'',rivalutazione.aggiornate?(rivalutazione.aggiornate===1?'1 aggiornata':rivalutazione.aggiornate+' aggiornate'):''].filter(Boolean).join(', ');
     toast(esitoRivalutazione?'Consulto completato: '+esitoRivalutazione:(newL2.length?'Consulto completato':'Consulto completato: nessuna nuova criticità'),'ti-sparkles');
@@ -11184,7 +11219,7 @@ function renderLabRecipe(recipe){
         const tsM1=primaOss&&primaOss.createdAt?new Date(primaOss.createdAt).toLocaleString('it-IT'):null;
         return`
         <div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--lab);margin-bottom:${testoFresco||osservazioniM1.length?'12px':'0'}">
-          <i class="ti ti-circle-check"></i> Consulto effettuato
+          <i class="ti ti-circle-check"></i> Consulto effettuato${consultoNonSalvato(v.id)?' <span style="font-weight:500;color:var(--mid)">· non ancora salvato</span>':''}
         </div>
         ${testoFresco?`<div style="font-size:14px;color:var(--dark);line-height:1.5;white-space:pre-wrap;margin-bottom:${osservazioniM1.length?'12px':'0'}">${escAttr(testoFresco)}</div>`:''}
         ${osservazioniAttuali.length?`

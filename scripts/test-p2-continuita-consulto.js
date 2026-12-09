@@ -107,7 +107,7 @@ function makeM2Client(fake, opts = {}) {
 }
 
 // ── Client reale Consulto (M1) ────────────────────────────
-const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
+const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', /* 3b: impronta della Ricetta e stato del salvataggio (3a) */ 'function improntaConsulto(recipe,v)', 'function statoSalvataggio(id)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 const M1 = (testo, obs) => testo + '\n===M1_OBSERVATIONS===\n' + JSON.stringify({ observations: obs });
 function makeM1Client(recipe, replies, opts = {}) {
@@ -117,6 +117,7 @@ function makeM1Client(recipe, replies, opts = {}) {
     var S={recipes:[], m1Loading:false, m1LoadingKey:null, m1Error:{}};
     function render(){} function toast(m){ log.toast=m; } function autosave(){}
     async function saveToSupabase(){ log.saves++; return opts.saveFails ? false : true; }
+    const _statoSalvataggio={}; const _consultoNonSalvato={}; // 3b: stato del salvataggio (3a) usato da runM1
     ${CLIENT_M1}
     return { S, runM1, hasConsulto };`)(fetch, log, KhubBaseline, KhubReconciliation, opts, { error() {}, warn() {}, log() {} });
   api.S.recipes = [recipe];
@@ -286,14 +287,21 @@ function ricettaConsulto() {
     assert.match(c.log.toast, /nessuna nuova criticit/);
   });
 
-  await test('9b. salvataggio fallito: ripristino del Consulto precedente, nessuna perdita', async () => {
+  // 3b (decisione della fondatrice): con il salvataggio non confermato il risultato
+  // resta nella pagina come «Non salvato · Riprova» (salvataggio di 3a), non si ripristina.
+  await test('9b. salvataggio fallito: risultato del Consulto conservato in pagina, nessuna perdita delle osservazioni precedenti, non dichiarato salvato', async () => {
     const rec = ricettaConsulto(); rec.labVersions[0].m1ReadingText = 'Consulto precedente.';
     const prima = clone(rec.labVersions[0].l2Items);
     const c = makeM1Client(rec, [M1('Nuovo.', [{ label: 'X', content: 'Y' }])], { saveFails: true });
     await c.api.runM1('rC');
-    assert.strictEqual(c.lab().m1ReadingText, 'Consulto precedente.');
-    assert.deepStrictEqual(c.lab().l2Items, prima);
-    assert.match(c.api.S.m1Error.vC, /Salvataggio del Consulto non riuscito/);
+    assert.strictEqual(c.lab().m1ReadingText, 'Nuovo.', 'testo del nuovo Consulto conservato');
+    assert.deepStrictEqual(c.lab().l2Items.slice(0, prima.length), prima, 'osservazioni precedenti intatte');
+    assert.strictEqual(c.lab().l2Items.length, prima.length + 1, 'osservazione nuova conservata');
+    assert.strictEqual(c.api.S.m1Error.vC, null, 'nessun errore: «Riprova il Consulto» rifarebbe la chiamata AI');
+    assert.match(c.log.toast, /non ancora salvato/);
+    assert.doesNotMatch(c.log.toast, /Consulto completato/);
+    assert.strictEqual(c.log.payloads.length, 1);
+    assert.strictEqual(c.api.S.m1Loading, false);
   });
 
   await test('2C. pannello: «Nuovo Consulto» sempre disponibile dopo un Consulto; un solo testo visibile', async () => {

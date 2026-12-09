@@ -204,7 +204,7 @@ const PROTETTE = {
   "async function createProductionSession(preparedInput)": "185ca85dcee49397",
   "function buildSessionSnapshotV1(meta,computed)": "db0de0e54c46c7e1" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */,
   "function costruisciPayloadM2(recipeId, message, classification)": "093c5e2ffb4ed346" /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
-  "async function runM1(recipeId)": "b1adf5882f8d7102" /* 3b: rivalutazione delle osservazioni del Consulto (C5, intervento autorizzato; test-3b-consulto-rivalutazione) */ /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */,
+  "async function runM1(recipeId)": "b2376dfb2616b45b" /* 3b: salvataggio non confermato -> risultato in pagina «Non salvato · Riprova», impronta con nome e resa (intervento autorizzato) */ /* 3b: rivalutazione delle osservazioni del Consulto (C5, intervento autorizzato; test-3b-consulto-rivalutazione) */ /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */,
   "function importTargetValue(field,value)": "4043252f5e784f70",
   "function validateLabProductionTarget(field,value)": "fefbd04eed656496",
 };

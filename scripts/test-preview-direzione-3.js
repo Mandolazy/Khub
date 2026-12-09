@@ -294,7 +294,8 @@ function makeClientD3(fetchImpl, opts = {}, src = SRC_D3) {
 const makeClientD3Src = (fetchImpl, src) => makeClientD3(fetchImpl, {}, src);
 // Salvataggio automatico reale dell'app (timer di 1500 ms, poi saveToSupabase).
 // 3a: autosave usa il contatore delle modifiche e la programmazione del salvataggio (funzioni reali).
-const AUTOSAVE_REALE = 'const _statoSalvataggio={};\n' + extractFunction('function statoSalvataggio(id)') + '\n'
+// 3b: 'var' perche' il pannello del Consulto (consultoNonSalvato) porta gia' con se' la stessa variabile.
+const AUTOSAVE_REALE = 'var _statoSalvataggio={};\n' + extractFunction('function statoSalvataggio(id)') + '\n'
   + extractFunction('function programmaSalvataggio(id,ms)') + '\n' + extractFunction('function autosave(id)');
 // Testo di un attributo HTML come lo legge il browser (solo le entita' usate qui).
 const attributo = (h, sel, nome) => {
