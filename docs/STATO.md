@@ -74,7 +74,14 @@ Legenda:
 - **Database Production:**
   - backup manuale del **solo schema `public`**, del 26/11 alle 21:53 (832 KB, 18 tabelle); integrità e leggibilità verificate [F];
   - **non è stata effettuata una prova di ripristino dell'intero database** [F];
-  - backup prima del rilascio di A6: **da registrare** (dati forniti dalla fondatrice) [F].
+  - **backup prima del rilascio di A6, 9/12/2026 alle 18:29** [F]:
+    - file `~/KHUB-backup/KHUB-production-20261209-182821.dump` sul Mac della fondatrice, 866 KB;
+    - formato custom, schema `public`, struttura e dati; `TABLE DATA`: 18; `pg_restore --list` eseguito correttamente;
+    - SHA-256 `8c8aed3f113e37e116e6deda61a0829fc4ba40eeda89308a8fec1da366cc9e24`;
+    - conteggi prima del backup: recipes 144, variants 229, ingredients 1614, production_sessions 28, ideas 5;
+    - collegamento tramite Session pooler, password digitata a mano; nessuna modifica a password o configurazioni;
+    - **nessuna prova di ripristino effettuata**;
+    - procedura per i prossimi rilasci: `docs/release/backup-production.md`.
 - **Supabase Free:** nessun backup automatico; sospensione per inattività già avvenuta (dicembre) [F].
 - **Materiali di lavoro delle sessioni:** ZIP del 27/11 conservato dalla fondatrice [F].
 - **Chiave Anthropic storica** esposta nei commit di maggio 2026 (mascherata `sk-ant-api03-NmT…4gAA`):
@@ -138,5 +145,5 @@ Report consegnati alla fondatrice, fuori dal repository:
 Nel repository, i documenti tecnici per fase (con lo «Stato» storico come descritto al §5):
 - `docs/import-engine/`;
 - `docs/migrations/`;
-- `docs/release/`;
+- `docs/release/` (compresa la procedura di backup di Production, `backup-production.md`);
 - `demo/direzione-3/LEGGIMI.md`.
