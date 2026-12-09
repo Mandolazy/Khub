@@ -412,7 +412,10 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'confirmMandaInProduzione', 'd3MetaRicetta', 'exportPDF', 'importNotaPorzioni', 'onMandaInProduzioneField', 'onQuickCalcInput',
     'openMandaInProduzione', 'openQuickCalc', 'openQuickCalcConversions', 'renderHistoryCard', 'renderInProgressSessionCard',
     'renderMandaInProduzioneModal', 'renderPendingSessionCard', 'renderPreview', 'renderProdRecipe', 'renderQuickCalcPanel',
-    'renderSessioneOperativa', 'savePreview', 'sendQuickCalcToProduction'].sort());
+    'renderSessioneOperativa', 'savePreview', 'sendQuickCalcToProduction',
+    /* 3a (clic persi e salvataggio): salvataggio automatico mai scartato, «Salvato» solo dopo conferma, ridisegno
+       rimandato durante il clic; saveToSupabase invariata (test-3a-clic-salvataggio.js) */
+    'autosave', 'render', 'showSaveIndicator'].sort());
   assert.deepStrictEqual(rimosse, []);
   assert.deepStrictEqual(nuove, ['apriProduzioniScheda', 'azzeraFiltriStoricoConScheda', 'groupHistoryByRecipeVersion',
     /* P2: Consulto eseguito = testo o osservazioni m1 */ 'hasConsulto', 'historySchedaDiRicetta', 'historySchedaVariantIds', 'l3ConfermaTesto',
@@ -420,7 +423,9 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'renderHistoryRicettaBlock', 'setHistoryView', 'toggleConoscenzeConsolidate', 'toggleDettaglioConoscenza', 'togliFiltroSchedaStorico',
     /* A6 */ 'aggiornaStatoTarget', 'descriviRichiestaProduzione', 'formatHistoryFactor', 'importPorzioniNota', 'importPorzioniTesto',
     'messaggioTargetProduzione', 'obiettivoSessioneLabel', 'preparedInputConTarget', 'renderTargetProduzioneFields', 'resaPerAi',
-    'resaRicettaTesto', 'resaRiferimentoRicetta', 'riferimentoSessioneLabel', 'risolviTargetProduzione', 'statoTargetIniziale', 'unitaTargetResa'].sort());
+    'resaRicettaTesto', 'resaRiferimentoRicetta', 'riferimentoSessioneLabel', 'risolviTargetProduzione', 'statoTargetIniziale', 'unitaTargetResa',
+    /* 3a */ 'aggiornaIndicatoreSalvataggio', 'avviaSalvataggio', 'ciSonoModificheNonSalvate', 'programmaSalvataggio', 'renderDaRimandare',
+    'ricettaNonSalvata', 'rilasciaPressione', 'riprovaSalvataggi', 'salvaInCoda', 'salvaSubitoInSospeso', 'statoSalvataggio'].sort());
 });
 
 test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; il salvataggio delle L3 non lo invia', () => {

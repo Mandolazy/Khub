@@ -293,7 +293,9 @@ function makeClientD3(fetchImpl, opts = {}, src = SRC_D3) {
 }
 const makeClientD3Src = (fetchImpl, src) => makeClientD3(fetchImpl, {}, src);
 // Salvataggio automatico reale dell'app (timer di 1500 ms, poi saveToSupabase).
-const AUTOSAVE_REALE = extractFunction('function autosave(id)');
+// 3a: autosave usa il contatore delle modifiche e la programmazione del salvataggio (funzioni reali).
+const AUTOSAVE_REALE = 'const _statoSalvataggio={};\n' + extractFunction('function statoSalvataggio(id)') + '\n'
+  + extractFunction('function programmaSalvataggio(id,ms)') + '\n' + extractFunction('function autosave(id)');
 // Testo di un attributo HTML come lo legge il browser (solo le entita' usate qui).
 const attributo = (h, sel, nome) => {
   const tag = (h.match(new RegExp('<' + sel + '[^>]*>')) || [])[0];
@@ -460,7 +462,12 @@ function clientMain(fetchImpl, nomi) {
       // esatte in A6_LETTURE, verificate in P1/P7/P10). Test: test-a6-resa-produzione e suite collegate.
       'buildHistoryRecord', 'computeQuickCalc', 'confirmConversionPreflightStep', 'onMandaInProduzioneField', 'onQuickCalcInput',
       'openQuickCalc', 'openQuickCalcConversions', 'renderHistoryCard', 'renderInProgressSessionCard', 'renderPendingSessionCard',
-      'sendQuickCalcToProduction'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
+      'sendQuickCalcToProduction',
+      // 3a (clic persi e salvataggio, intervento autorizzato): salvataggio automatico rimandato e mai scartato durante
+      // la validazione, modifiche contate come non salvate, «Salvato» solo dopo la conferma del server
+      // (render era gia' nell'elenco: una riga in testa per i clic persi). saveToSupabase resta invariata.
+      // Test: test-3a-clic-salvataggio.
+      'autosave', 'showSaveIndicator'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
     assert.deepStrictEqual(rimosse, [], 'nessuna funzione rimossa');
     // P0-c: computeFormulationWeights, computeSessionScaling e buildValidatedVariantPayload cambiano (elenco sopra).
     for (const n of ['deriveYieldPerUnit', 'computeLabRounding', 'applyLabRound', 'undoLabRound', 'createProductionSession', 'onValidate', 'confirmValidate', 'rendiAttivaPronta', 'riapriProntaInLab', 'onLabDeclaredYield', 'onStepText']) // P0-c.2: onIngQty cambia (elenco sopra)

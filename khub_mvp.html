@@ -257,6 +257,9 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--dark);
 .onboarding-icon{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;}
 .save-indicator{position:fixed;top:14px;right:60px;font-size:11px;color:var(--mid);display:flex;align-items:center;gap:4px;opacity:0;transition:opacity 0.3s;pointer-events:none;z-index:200;background:var(--white);padding:3px 8px;border-radius:999px;border:1px solid var(--border);}
 .save-indicator.visible{opacity:1;}
+.save-indicator.errore{position:static;flex-shrink:0;opacity:1;pointer-events:auto;cursor:pointer;color:#c0392b;font-size:12px;font-weight:600;padding:4px 10px;} /* 3a: nella barra, accanto al logo: non copre altri comandi */
+/* Telefono: nella barra non c'e' spazio; la pillola compare appena sotto la barra, centrata. */
+@media(max-width:768px){.topbar:has(.save-indicator.errore){position:relative;}.save-indicator.errore{position:absolute;top:calc(100% + 6px);left:50%;right:auto;transform:translateX(-50%);white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,0.15);}}
 @media(max-width:768px){.save-indicator{top:10px;right:50px;font-size:10px;}}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--dark);color:white;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px;z-index:200;box-shadow:0 4px 20px rgba(0,0,0,0.25);animation:toastIn 0.2s ease;}
 @keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(8px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
@@ -2395,6 +2398,9 @@ function checkOnboarding(){
 function showSaveIndicator(){
   var el=document.getElementById("save-indicator");
   if(!el)return;
+  // 3a: chiamata solo dopo la conferma del server (vedi aggiornaIndicatoreSalvataggio).
+  el.classList.remove("errore");el.removeAttribute("role");el.removeAttribute("title");el.onclick=null;
+  el.innerHTML='<i class="ti ti-check" style="font-size:11px"></i> Salvato';
   el.classList.add("visible");
   if(_saveIndicatorTimer)clearTimeout(_saveIndicatorTimer);
   _saveIndicatorTimer=setTimeout(function(){el.classList.remove("visible");},2000);
@@ -2542,15 +2548,187 @@ function updateKnownIngredientIds(knownByVariant,currentByVariant,deleted){
   });
   deleted.forEach(d=>{if(knownByVariant[d.variant_id])knownByVariant[d.variant_id].delete(d.id);});
 }
+// 3a: ogni modifica viene contata come «non ancora salvata» e salvata dopo
+// 1,5 s. Durante la validazione (_saveLocked) il salvataggio viene rimandato,
+// mai scartato. «Salvato» compare solo dopo la conferma del server.
 function autosave(id){
-  if(_saveLocked)return;
+  statoSalvataggio(id).modifiche++;
+  programmaSalvataggio(id,1500);
+}
+function programmaSalvataggio(id,ms){
   if(_saveTimer[id])clearTimeout(_saveTimer[id]);
   _saveTimer[id]=setTimeout(()=>{
-    if(_saveLocked)return;
+    _saveTimer[id]=null;
+    if(_saveLocked){programmaSalvataggio(id,500);return;}
     const r=S.recipes.find(x=>x.id===id);
-    if(r){saveToSupabase(r);setTimeout(showSaveIndicator,1600);}
-  },1500);
+    if(r)saveToSupabase(r);
+  },ms);
 }
+
+// ══════════════════════════════════════════════════════════
+// 3a — SALVATAGGIO AFFIDABILE
+// Stato del salvataggio di ogni Ricetta, solo in memoria finche' la pagina e'
+// aperta: «modifiche» conta le modifiche e i salvataggi falliti, «salvate» il
+// valore coperto dall'ultimo salvataggio confermato dal server. La Ricetta ha
+// modifiche non salvate se modifiche>salvate o se un salvataggio e' in corso:
+// le modifiche restano nella pagina e vengono reinviate.
+// ══════════════════════════════════════════════════════════
+const _statoSalvataggio={};
+function statoSalvataggio(id){
+  return _statoSalvataggio[id]||(_statoSalvataggio[id]={modifiche:0,salvate:0,errore:false,inCorso:null,prossimo:null});
+}
+function ricettaNonSalvata(id){
+  if(!S.recipes.some(r=>r.id===id))return false; // Ricetta eliminata: niente da salvare
+  const s=_statoSalvataggio[id]; // una modifica in attesa di salvataggio e' gia' contata in «modifiche»
+  return !!s&&(s.modifiche>s.salvate||!!s.inCorso||!!s.prossimo);
+}
+function ciSonoModificheNonSalvate(){
+  return Object.keys(_statoSalvataggio).some(ricettaNonSalvata);
+}
+
+// Coda per Ricetta: un solo salvataggio alla volta. Le richieste che arrivano
+// durante un salvataggio si riuniscono in UN solo salvataggio successivo, con
+// lo stato piu' recente della Ricetta: nessun invio sovrapposto, nessun invio
+// vecchio che arriva dopo uno nuovo. saveToSupabase (l'invio vero e proprio)
+// resta invariata: tutti i chiamanti esistenti passano da qui.
+const _inviaSalvataggio=saveToSupabase;
+saveToSupabase=salvaInCoda;
+function salvaInCoda(recipe){
+  if(!recipe||!recipe.id)return _inviaSalvataggio(recipe);
+  const id=recipe.id,s=statoSalvataggio(id);
+  if(s.prossimo)return s.prossimo; // salvera' lo stato piu' recente, che include questo
+  if(!s.inCorso)return avviaSalvataggio(id,recipe);
+  s.prossimo=s.inCorso.then(()=>{
+    s.prossimo=null;
+    const r=R(id);
+    return r?avviaSalvataggio(id,r):false;
+  });
+  return s.prossimo;
+}
+function avviaSalvataggio(id,recipe){
+  const s=statoSalvataggio(id);
+  // Se si invia lo stato attuale della Ricetta, l'invio copre tutte le
+  // modifiche fatte finora: il salvataggio automatico in attesa non serve piu'.
+  const attuale=recipe===R(id);
+  const copre=attuale?s.modifiche:null;
+  if(attuale&&_saveTimer[id]){clearTimeout(_saveTimer[id]);_saveTimer[id]=null;}
+  const p=Promise.resolve().then(()=>_inviaSalvataggio(recipe)).catch(()=>false).then(ok=>{
+    if(s.inCorso===p)s.inCorso=null;
+    if(ok===true){
+      if(copre!==null&&copre>s.salvate)s.salvate=copre;
+      if(s.salvate>=s.modifiche)s.errore=false;
+    }else{
+      s.modifiche++; // lo stato nella pagina non e' quello del database: resta da salvare
+      s.errore=true;
+    }
+    aggiornaIndicatoreSalvataggio(ok===true);
+    return ok;
+  });
+  s.inCorso=p;
+  return p;
+}
+
+// Indicatore in alto: «Salvato» per due secondi solo dopo la conferma del
+// server; se un salvataggio non e' riuscito resta «Non salvato · Riprova»
+// finche' le modifiche non vengono salvate (tocco = nuovo tentativo).
+function aggiornaIndicatoreSalvataggio(appenaSalvato){
+  const el=document.getElementById('save-indicator');
+  if(!el)return;
+  const inErrore=Object.keys(_statoSalvataggio).some(id=>_statoSalvataggio[id].errore&&ricettaNonSalvata(id));
+  if(inErrore){
+    if(_saveIndicatorTimer){clearTimeout(_saveIndicatorTimer);_saveIndicatorTimer=null;}
+    el.innerHTML='<i class="ti ti-alert-circle" style="font-size:12px"></i> Non salvato · Riprova';
+    el.setAttribute('role','button');el.setAttribute('title','Le modifiche sono ancora in questa pagina: tocca per salvarle di nuovo');
+    el.onclick=riprovaSalvataggi;
+    el.classList.add('visible','errore');
+    return;
+  }
+  if(el.classList.contains('errore')){
+    el.classList.remove('errore','visible');el.removeAttribute('role');el.removeAttribute('title');el.onclick=null;
+  }
+  if(appenaSalvato&&!ciSonoModificheNonSalvate())showSaveIndicator();
+}
+function riprovaSalvataggi(){
+  Object.keys(_statoSalvataggio).forEach(id=>{
+    const r=R(id);
+    if(r&&ricettaNonSalvata(id))saveToSupabase(r);
+  });
+}
+
+// Uscita dalla pagina: il campo in modifica viene registrato e ogni
+// salvataggio in attesa parte subito. Non e' garantito che il browser completi
+// una richiesta avviata mentre la pagina si chiude: per questo, alla chiusura
+// o al ricaricamento con modifiche non salvate, il browser chiede conferma
+// (finestra standard) e la pagina resta aperta se lo chef annulla.
+function salvaSubitoInSospeso(){
+  const a=document.activeElement;
+  if(a&&a!==document.body&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){try{a.blur();}catch(e){}}
+  Object.keys(_saveTimer).forEach(id=>{
+    if(!_saveTimer[id])return;
+    if(_saveLocked)return; // validazione in corso: il suo salvataggio include lo stato attuale
+    clearTimeout(_saveTimer[id]);_saveTimer[id]=null;
+    const r=R(id);
+    if(r)saveToSupabase(r);
+  });
+}
+window.addEventListener('beforeunload',function(e){
+  salvaSubitoInSospeso();
+  if(ciSonoModificheNonSalvate()){e.preventDefault();e.returnValue='';return '';}
+});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')salvaSubitoInSospeso();});
+window.addEventListener('pagehide',salvaSubitoInSospeso);
+window.addEventListener('online',riprovaSalvataggi);
+
+// ══════════════════════════════════════════════════════════
+// 3a — CLIC PERSI
+// Premendo un pulsante subito dopo aver modificato un campo, il campo perde il
+// focus, la modifica viene registrata e la pagina ridisegnata: il pulsante
+// sotto il dito veniva sostituito prima del rilascio e il clic andava perso.
+// Mentre il dito o il mouse e' premuto, il ridisegno viene rimandato a subito
+// dopo il clic (o al rilascio senza clic, all'annullamento o dopo un tempo
+// massimo). Lo stato e' gia' aggiornato: il pulsante agisce sui dati giusti.
+// Non vale per la pressione su un campo di testo o un menu a tendina.
+// ══════════════════════════════════════════════════════════
+let _pressione=null,_renderRimandato=false;
+function renderDaRimandare(){
+  if(_pressione){_renderRimandato=true;return true;}
+  _renderRimandato=false;
+  return false;
+}
+function rilasciaPressione(){
+  if(!_pressione)return;
+  clearTimeout(_pressione.massimo);clearTimeout(_pressione.rilascio);
+  _pressione=null;
+  if(_renderRimandato)render();
+}
+document.addEventListener('pointerdown',function(e){
+  if(e.button!==0||!e.isPrimary)return;
+  const t=e.target;
+  if(!t||!t.closest)return;
+  // Campi di testo e menu: la pressione serve a scrivere o scegliere, non a un'azione.
+  if(t.closest('textarea,select,[contenteditable="true"]'))return;
+  const campo=t.closest('input');
+  if(campo&&!/^(checkbox|radio|button|submit|reset|file|range|color)$/i.test(campo.type||''))return;
+  if(_pressione){clearTimeout(_pressione.massimo);clearTimeout(_pressione.rilascio);}
+  _pressione={massimo:setTimeout(rilasciaPressione,3000),rilascio:null};
+},true);
+// Al rilascio il clic arriva subito (sul touch dopo gli eventi del mouse
+// simulati): se non arriva, il ridisegno rimandato avviene comunque.
+document.addEventListener('pointerup',function(){
+  if(_pressione){clearTimeout(_pressione.rilascio);_pressione.rilascio=setTimeout(rilasciaPressione,400);}
+},true);
+document.addEventListener('pointercancel',rilasciaPressione,true); // scorrimento, trascinamento, tocco annullato
+window.addEventListener('blur',rilasciaPressione);
+// Il clic: il gestore del pulsante si esegue sulla pagina che lo chef vedeva
+// (con lo stato gia' aggiornato); i ridisegni chiesti dal gestore sono
+// immediati; quello rimandato avviene subito dopo, solo se ancora necessario.
+window.addEventListener('click',function(){
+  if(!_pressione)return;
+  clearTimeout(_pressione.massimo);clearTimeout(_pressione.rilascio);
+  _pressione=null;
+  setTimeout(function(){if(_renderRimandato)render();},0);
+},true);
+
 
 function upRec(id,fn){
   S.recipes=S.recipes.map(r=>r.id===id?fn({...r}):r);
@@ -12103,6 +12281,7 @@ window.addEventListener('popstate',function(e){
 });
 
 function render(){
+  if(renderDaRimandare())return; // 3a: pressione in corso su un pulsante, vedi CLIC PERSI
   document.body.classList.toggle('ui-d3',!!S.uiD3); // Anteprima Direzione 3
   // Direzione 3: i pulsanti principali prendono il colore dell'ambiente (solo CSS).
   if(S.uiD3)document.body.setAttribute('data-d3-amb',d3SezioneNav());else document.body.removeAttribute('data-d3-amb');
