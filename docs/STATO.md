@@ -1,6 +1,6 @@
 # KHUB — Stato del progetto
 
-**Aggiornato al:** 9 dicembre 2026 (rilascio di 3a).
+**Aggiornato al:** 9 dicembre 2026 (collaudo di 3a).
 
 Legenda:
 - **[V]** verificato direttamente in una sessione Claude Code (repository, codice, test);
@@ -9,7 +9,7 @@ Legenda:
 
 ## 1. Versione in Production
 
-- **Rilascio del 9/12/2026 (sera): 3a, clic persi e salvataggio automatico** — commit `b3fbbec` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `39d9869` (DECISIONI E12) [V]. Solo interfaccia (`khub_mvp.html`): nessuna modifica al database, alle configurazioni, al server o alla logica AI [V]. **Collaudo funzionale in Production in attesa** [C].
+- **Rilascio del 9/12/2026 (sera): 3a, clic persi e salvataggio automatico** — commit `b3fbbec` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `39d9869` (DECISIONI E12) [V]. Solo interfaccia (`khub_mvp.html`): nessuna modifica al database, alle configurazioni, al server o alla logica AI [V]. Pubblicato in Production con il commit `ce3dc42` (codice di `b3fbbec` più i documenti) [V, GitHub]. **Collaudo funzionale in Production concluso con esito positivo per le verifiche principali; 3a chiuso con limiti residui documentati** [F, 9/12] (dettaglio al §3).
 - **Deploy per il ripristino di 3a:** `16CEzDHok` — commit `39d9869`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di 3a [F, pannello Vercel, 9/12]. Ripristino: in Vercel, rimettere in Production quel deployment; 3a non cambia i dati salvati né il loro formato [V, codice].
 - **Rilascio precedente, 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più l'aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. **Collaudo funzionale in Production concluso con esito positivo; A6 chiuso** [F, 9/12] (dettaglio al §3); documenti aggiornati in `39d9869`.
 - **Deploy per il ripristino precedente ad A6:** `ArVTZZPkQ` — commit `fcd1b2a`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di A6, dominio `khub-gold.vercel.app` [F, pannello Vercel, 9/12]; indirizzo del deployment `khub-3ab7d9yfz-michela-s-projects1.vercel.app`, creato il 6/12/2026 18:43 UTC [V, GitHub]. Codice applicativo identico ad `a2ad7dc`. Ripristino: in Vercel, rimettere in Production quel deployment; i dati creati con A6 restano leggibili dalla versione precedente [V, codice].
@@ -49,7 +49,11 @@ Legenda:
 - **Resa:** l'anomalia dei due sistemi (resa dichiarata e «Obiettivo di Produzione») è corretta da A6 in Produzione, Calcolo rapido, PDF, Schede, Storico, importazione e contesto AI [V]; resta solo in **Condividi**.
 - **Condividi:** possibile residuo dell'architettura precedente (DECISIONI A9); usa ancora i vecchi valori Porzioni/G per porzione; nessun intervento previsto.
 - **Consulto:** le osservazioni precedenti non vengono rivalutate; quelle risolte restano aperte e visibili. Audit Consulto del 5/12; decisione C5.
-- **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi. **Corretta da 3a** (rilascio del 9/12, `b3fbbec`), compresa la finestra di 3 secondi dopo la validazione in cui una modifica non veniva salvata [V, codice e test]; **collaudo in Production in attesa** [C]. Limiti noti di 3a: alla chiusura della pagina il completamento del salvataggio non è garantito dal browser (su iPhone/Safari la richiesta di conferma spesso non compare) e non esiste una copia di emergenza nel dispositivo; passando direttamente da un campo all'altro subito dopo una modifica il cursore potrebbe perdersi [C, ipotesi dal codice, comportamento precedente].
+- **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi. **Corretta da 3a** (rilascio del 9/12, `b3fbbec`), compresa la finestra di 3 secondi dopo la validazione in cui una modifica non veniva salvata [V, codice e test]. **Collaudo in Production positivo, 3a chiuso** [F, 9/12]. Verifiche superate [F]: Nuovo Consulto al primo clic dopo una modifica; aggiunta di un ingrediente al primo clic dopo una modifica; avviso del browser con modifiche non ancora salvate; modifiche presenti dopo «Salvato» e ricaricamento; ricaricamento senza avviso dopo il salvataggio; riordinamento dei passaggi nella Direzione 3 con persistenza del nuovo ordine.
+  Limiti residui, non bloccanti, nessuna correzione autorizzata in questa fase [F]:
+  - passando direttamente da un campo di compilazione a un altro subito dopo una modifica serve un secondo clic (comportamento precedente, confermato nel collaudo) [F];
+  - collaudo su smartphone reale rimandato: il comportamento sul telefono è verificato solo con il telefono emulato nei test [V] [C sul dispositivo reale];
+  - alla chiusura della pagina il completamento del salvataggio non è garantito dal browser (su iPhone/Safari la richiesta di conferma spesso non compare) e non esiste una copia di emergenza nel dispositivo [V, codice].
 
 ## 4. Repository
 
@@ -117,8 +121,8 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 1. Definizione del protocollo condiviso (`CLAUDE.md`, `STATO.md`, `DECISIONI.md`) — approvato e integrato in `main` il 6/12/2026; operativo.
 2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production positivo; **chiuso**.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio, in due interventi (DECISIONI E12, C5):
-   - **3a** — clic persi e salvataggio automatico: integrato in `main` e rilasciato il 9/12/2026; **collaudo in Production in attesa**;
-   - **3b** — rivalutazione delle osservazioni del Consulto: soluzione approvata (C5), **non ancora avviata**; si avvia solo con autorizzazione.
+   - **3a** — clic persi e salvataggio automatico: integrato in `main` e rilasciato il 9/12/2026; collaudo in Production positivo; **chiuso** con limiti residui documentati (§3);
+   - **3b** — rivalutazione delle osservazioni del Consulto: soluzione approvata (C5); **piano tecnico in preparazione**, implementazione solo con autorizzazione.
 4. Collaudo delle correzioni.
 5. Ripresa dello sviluppo delle funzionalità.
 
