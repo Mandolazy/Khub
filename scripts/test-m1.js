@@ -305,7 +305,8 @@ test('FIX 1: runM1() salva m1ReadingText NELLA STESSA upLab/save degli L2 (mai u
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
   assert.match(
     fnBody,
-    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:\[\.\.\.\(lab\.l2Items\|\|\[\]\),\.\.\.newL2\],m1ReadingText:userText\}\)\);/,
+    // 3b: le osservazioni rivalutate, i successori e le nuove nella STESSA upLab del testo.
+    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:\[\.\.\.rivalutazione\.items,\.\.\.rivalutazione\.successori,\.\.\.newL2\],m1ReadingText:userText\}\)\);/,
     'l2Items e m1ReadingText devono essere scritti nella stessa chiamata upLab, prima della save'
   );
   const saveCalls = (fnBody.match(/saveToSupabase\(/g) || []).length;
@@ -315,9 +316,12 @@ test('FIX 1: runM1() salva m1ReadingText NELLA STESSA upLab/save degli L2 (mai u
 test('FIX 1 (P2): rollback su save failure ripristina il testo del Consulto precedente insieme alla rimozione degli L2 aggiunti (nessuna prosa orfana)', () => {
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
   assert.match(fnBody, /const testoPrecedente=labOra\.m1ReadingText\|\|null;/);
+  // 3b: il rollback ripristina l'elenco precedente intero (L2 aggiunti rimossi E stati delle
+  // osservazioni rivalutate ripristinati), nella stessa chiamata del testo precedente.
+  assert.match(fnBody, /const l2Precedenti=labOra\.l2Items\|\|\[\];/);
   assert.match(
     fnBody,
-    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:\(lab\.l2Items\|\|\[\]\)\.filter\(x=>!newL2\.some\(n=>n\.id===x\.id\)\),m1ReadingText:testoPrecedente\}\)\);/,
+    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:l2Precedenti,m1ReadingText:testoPrecedente\}\)\);/,
     'il rollback deve ripristinare il testo precedente nella stessa chiamata che rimuove gli L2 appena aggiunti'
   );
 });

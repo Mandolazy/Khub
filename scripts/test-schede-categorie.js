@@ -408,7 +408,7 @@ const tick = () => new Promise(r => setTimeout(r, 30));
       'async function loadFromSupabase()': '5ed5466018f6c924' /* Integrazione: P0-c (main) + lettura created_at delle L3 (Fase 1A) */, 'async function saveToSupabase(recipe)': 'f9dc1d860de4899d',
       // Finalizzazione D3: solo il ramo S.uiD3 di "Elimina" (classico identico a main, test-preview-direzione-3 P10).
       'function renderProdRecipe(recipe)': '5ecb973f9aa4a4f4' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function costruisciPayloadM2(recipeId, message, classification)': '093c5e2ffb4ed346' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + cronologia della Ricetta (P2) */,
-      'async function runM1(recipeId)': '18d2e78d72977705' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
+      'async function runM1(recipeId)': 'b1adf5882f8d7102' /* 3b: rivalutazione delle osservazioni del Consulto (C5, intervento autorizzato; test-3b-consulto-rivalutazione) */ /* A6: obiettivo/resa di riferimento (intervento autorizzato) */ /* Integrazione: quantita P0-c (main) + Consulto ripetibile (P2) */, 'async function createProductionSession(preparedInput)': '185ca85dcee49397',
       'function computeSessionScaling(input)': '802ead007717da38' /* A6: obiettivo/resa di riferimento (intervento autorizzato) */, 'function buildPreparedInputDaRicettaAttiva(recipe,vv,targetPortions,targetGramsPerPortion)': '142443edbb06025b',
     };
     for (const [m, h] of Object.entries(PROTETTE)) assert.strictEqual(sha(extractFunction(m)), h, m);

@@ -9055,6 +9055,82 @@ function hasM1(v){return((v&&v.l2Items)||[]).some(x=>x.provenanceType==='m1');}
 // per i Consulti storici senza testo, una sua osservazione.
 function hasConsulto(v){return !!(v&&v.m1ReadingText)||hasM1(v);}
 
+// ══════════════════════════════════════════════════════════
+// 3b — RIVALUTAZIONE DELLE OSSERVAZIONI DEL CONSULTO (DECISIONI C5)
+// Si rivalutano SOLO le osservazioni generate dal Consulto, aperte e non
+// confermate. Decisioni confermate e osservazioni di MichelinAI restano
+// contesto e non vengono mai modificate. Le regole sono applicate qui, non
+// affidate solo alle istruzioni a MichelinAI:
+// - «risolta» solo per osservazioni verificabili dalla Ricetta;
+// - un'osservazione gia' classificata «cucina» resta «cucina» (nessuna
+//   riclassificazione per chiuderla) e si chiude solo come «superata»;
+// - motivazione obbligatoria per ogni chiusura o aggiornamento;
+// - codice mancante, sconosciuto o ripetuto, esito non valido: invariata.
+// Lo stato cambia con KhubReconciliation.applyL2Updates, senza attribuzione
+// allo chef: una decisione confermata resta comunque protetta.
+// ══════════════════════════════════════════════════════════
+function verificaValida(v){return v==='ricetta'||v==='cucina'?v:null;}
+function osservazioneDaRivalutare(x){
+  return !!x&&x.provenanceType==='m1'&&x.decisionState!=='confirmed'&&['unengaged','open','affected'].includes(x.operationalState);
+}
+function verificaOsservazione(x){
+  return verificaValida(x&&x.content&&x.content.verifica);
+}
+// Pura: nessuna mutazione degli originali, nessuna rete, nessun salvataggio.
+function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando){
+  const out={items:(l2Items||[]).slice(),successori:[],risolte:0,superate:0,aggiornate:0,ignorate:[]};
+  const byId={};(l2Items||[]).forEach(x=>{byId[x.id]=x;});
+  const visti={},updates=[],successoriPerId={};
+  const testo=(t,max)=>typeof t==='string'&&t.trim()?t.trim().slice(0,max):'';
+  (Array.isArray(rivalutazioni)?rivalutazioni:[]).forEach(rv=>{
+    const ref=rv&&typeof rv==='object'&&typeof rv.ref==='string'?rv.ref:'';
+    const ignora=motivo=>{out.ignorate.push({ref,motivo});};
+    const id=ref&&Object.prototype.hasOwnProperty.call(refToId||{},ref)?refToId[ref]:null;
+    if(!id)return ignora('codice sconosciuto');
+    if(visti[id])return ignora('codice ripetuto');
+    visti[id]=true;
+    const item=byId[id];
+    if(!osservazioneDaRivalutare(item))return ignora('osservazione non rivalutabile');
+    const esito=rv.esito;
+    if(!['risolta','aggiornata','pertinente','superata'].includes(esito))return ignora('esito non valido');
+    const attuale=verificaOsservazione(item);
+    const dichiarata=verificaValida(rv.verifica);
+    const verifica=attuale==='cucina'?'cucina':(dichiarata||attuale); // «cucina» non si riclassifica
+    const contenuto=Object.assign({},item.content||{});
+    if(verifica)contenuto.verifica=verifica;
+    if(esito==='pertinente'){
+      if(verifica!==attuale)updates.push({id,content:contenuto}); // solo la classificazione, stato invariato
+      return;
+    }
+    const motivo=testo(rv.motivo,500);
+    if(!motivo)return ignora('motivazione assente');
+    if(esito==='risolta'&&verifica!=='ricetta')return ignora(verifica==='cucina'?'da verificare in cucina: non si chiude come risolta':'verifica non indicata: non si chiude come risolta');
+    const chiusura={esito,motivo,data:quando};
+    if(esito==='aggiornata'){
+      const label=testo(rv.label,120),text=testo(rv.content,2000);
+      if(!text)return ignora('aggiornamento senza testo');
+      successoriPerId[id]={
+        id:nuovoId(),operationalState:'unengaged',decisionState:'none',
+        content:Object.assign({label:label||text.slice(0,60),text},verifica?{verifica}:{}),
+        evidence:null,provenanceType:'m1',sourceL2ItemId:id,
+        baselineHash:baseline.baseline_hash,baselineContext:baseline.baseline_context,
+      };
+    }
+    updates.push({id,operational_state:esito==='risolta'?'resolved':'superseded',content:Object.assign(contenuto,{chiusura})});
+  });
+  const applicati=KhubReconciliation.applyL2Updates(l2Items||[],updates,baseline,{chefAttributedThisTurn:false});
+  applicati.rejected.forEach(x=>out.ignorate.push({ref:'',motivo:'rifiutata: '+x.reason}));
+  out.items=applicati.items;
+  applicati.applied.forEach(id=>{
+    const nuovo=out.items.find(x=>x.id===id);
+    if(!nuovo||nuovo.operationalState===byId[id].operationalState)return;
+    if(nuovo.operationalState==='resolved')out.risolte++;
+    else if(successoriPerId[id]){out.aggiornate++;out.successori.push(successoriPerId[id]);}
+    else out.superate++;
+  });
+  return out;
+}
+
 async function runM1(recipeId){
   const recipe=R(recipeId);
   const v=recipe&&curLab(recipe);
@@ -9074,6 +9150,12 @@ async function runM1(recipeId){
     note:v.note||'',
   };
 
+  // 3b: osservazioni del Consulto da rivalutare (codici C1, C2... solo nella
+  // pagina: l'id non va all'AI) e Ricetta al momento dell'invio.
+  const idRivalutare=(v.l2Items||[]).filter(osservazioneDaRivalutare).slice(0,40).map(x=>x.id);
+  const refToId={};idRivalutare.forEach((id,n)=>{refToId['C'+(n+1)]=id;});
+  const baselineInvio=KhubReconciliation.computeCurrentBaseline(v);
+
   S.m1Loading=true;S.m1LoadingKey=chiaveM1;S.m1Error[variantId]=null;render();
 
   try{
@@ -9088,7 +9170,9 @@ async function runM1(recipeId){
       l3:(recipe.l3Items||[]).slice(0,20).map(x=>({distilledContent:x.distilledContent,contextConditions:x.contextConditions,knownLimits:x.knownLimits})),
       // P2: questioni già affrontate (Consulti precedenti e MichelinAI): stato,
       // decisione, provenienza e contenuto. Il server le riassume e le limita.
-      l2:(v.l2Items||[]).map(x=>({operationalState:x.operationalState,decisionState:x.decisionState,provenanceType:x.provenanceType,content:x.content})),
+      // 3b: escluse quelle da rivalutare, inviate a parte con un codice.
+      l2:(v.l2Items||[]).filter(x=>!idRivalutare.includes(x.id)).map(x=>({operationalState:x.operationalState,decisionState:x.decisionState,provenanceType:x.provenanceType,content:x.content})),
+      rivalutare:idRivalutare.map((id,n)=>{const x=v.l2Items.find(y=>y.id===id);return{ref:'C'+(n+1),label:(x.content&&x.content.label)||'',text:(x.content&&x.content.text)||'',verifica:verificaOsservazione(x)};}),
     };
     const res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const data=await res.json().catch(()=>null);
@@ -9107,13 +9191,17 @@ async function runM1(recipeId){
     if(!parsed||!Array.isArray(parsed.observations))throw new Error('Formato osservazioni non valido');
     // P2: zero osservazioni è un esito valido (nessuna criticità rilevata).
     const validObs=parsed.observations.filter(o=>o&&typeof o.content==='string'&&o.content.trim());
+    // 3b: rivalutazioni assenti = nessuna rivalutazione (osservazioni invariate);
+    // presenti ma non in elenco = risposta non affidabile, Consulto scartato.
+    if(parsed.rivalutazioni!==undefined&&!Array.isArray(parsed.rivalutazioni))throw new Error('Formato delle rivalutazioni non valido');
 
-    // Controllo avanzato (preservato): la bozza potrebbe essere cambiata
-    // mentre si attendeva la risposta AI. Se è cambiata, il risultato va
-    // scartato senza persistere alcun L2.
+    // Controllo avanzato: la bozza potrebbe essere cambiata mentre si
+    // attendeva la risposta AI. 3b: si confronta anche il contenuto della
+    // Ricetta (come MichelinAI), non solo la bozza: le rivalutazioni valgono
+    // solo per la versione inviata. Se è cambiata, nulla viene salvato.
     const recipeOra=R(recipeId);
     const labOra=recipeOra&&curLab(recipeOra);
-    if(!recipeOra||!labOra||labOra.id!==variantId){
+    if(!recipeOra||!labOra||labOra.id!==variantId||KhubReconciliation.computeCurrentBaseline(labOra).baseline_hash!==baselineInvio.baseline_hash){
       toast('La Scheda o la bozza sono cambiate nel frattempo: risultato del Consulto scartato.','ti-alert-circle');
       S.m1Loading=false;S.m1LoadingKey=null;
       render();
@@ -9121,10 +9209,12 @@ async function runM1(recipeId){
     }
 
     const baseline=KhubBaseline.compute(snapshot);
+    const rivalutazione=applicaRivalutazioniConsulto(labOra.l2Items||[],parsed.rivalutazioni||[],refToId,baseline,()=>'l2_'+uid(),new Date().toISOString());
+    if(rivalutazione.ignorate.length)console.warn('[Consulto] rivalutazioni non applicate:',rivalutazione.ignorate);
     const newL2=validObs.map(o=>({
       id:'l2_'+uid(),
       operationalState:'unengaged',decisionState:'none',
-      content:{label:(o.label&&String(o.label).trim())||o.content.trim().slice(0,60),text:o.content.trim()},
+      content:Object.assign({label:(o.label&&String(o.label).trim())||o.content.trim().slice(0,60),text:o.content.trim()},verificaValida(o.verifica)?{verifica:o.verifica}:{}),
       evidence:null,provenanceType:'m1',sourceL2ItemId:null,
       baselineHash:baseline.baseline_hash,baselineContext:baseline.baseline_context,
     }));
@@ -9135,17 +9225,24 @@ async function runM1(recipeId){
     // cognitiva): costruisciPayloadM2() non lo referenzia mai.
     // P2: le osservazioni precedenti restano tutte, con stato e decisioni
     // invariati; il testo è quello dell'ultimo Consulto (sovrascritto).
+    // 3b: osservazioni rivalutate (stesse posizioni), poi successori e nuove.
     const testoPrecedente=labOra.m1ReadingText||null;
-    upLab(recipeId,lab=>({...lab,l2Items:[...(lab.l2Items||[]),...newL2],m1ReadingText:userText}));
+    const l2Precedenti=labOra.l2Items||[];
+    upLab(recipeId,lab=>({...lab,l2Items:[...rivalutazione.items,...rivalutazione.successori,...newL2],m1ReadingText:userText}));
     const fresh=R(recipeId);
     const ok=await saveToSupabase(fresh);
     if(!ok){
-      // Persistenza fallita: rollback locale COMPLETO (L2 + prosa precedente) — questo Consulto NON è completato (gate 4).
-      upLab(recipeId,lab=>({...lab,l2Items:(lab.l2Items||[]).filter(x=>!newL2.some(n=>n.id===x.id)),m1ReadingText:testoPrecedente}));
+      // Persistenza fallita: rollback locale COMPLETO (osservazioni con i loro
+      // stati precedenti + prosa precedente) — questo Consulto NON è completato
+      // (gate 4). Il database potrebbe pero' aver gia' ricevuto una parte dei
+      // dati (salvataggio non transazionale): vedi docs, resoconto 3b.
+      upLab(recipeId,lab=>({...lab,l2Items:l2Precedenti,m1ReadingText:testoPrecedente}));
       throw new Error('Salvataggio del Consulto non riuscito');
     }
     S.m1Loading=false;S.m1LoadingKey=null;
-    toast(newL2.length?'Consulto completato':'Consulto completato: nessuna nuova criticità','ti-sparkles');
+    const chiuse=rivalutazione.risolte+rivalutazione.superate;
+    const esitoRivalutazione=[chiuse?(chiuse===1?'1 osservazione chiusa':chiuse+' osservazioni chiuse'):'',rivalutazione.aggiornate?(rivalutazione.aggiornate===1?'1 aggiornata':rivalutazione.aggiornate+' aggiornate'):''].filter(Boolean).join(', ');
+    toast(esitoRivalutazione?'Consulto completato: '+esitoRivalutazione:(newL2.length?'Consulto completato':'Consulto completato: nessuna nuova criticità'),'ti-sparkles');
   }catch(e){
     console.error('[M1] errore:',e);
     S.m1Loading=false;S.m1LoadingKey=null;
@@ -11095,7 +11192,7 @@ function renderLabRecipe(recipe){
           ${!testoFresco?`<div style="font-size:12px;color:var(--mid)">Osservazioni emerse dal Consulto:</div>`:''}
           ${osservazioniAttuali.map(o=>`
             <div style="border-left:3px solid var(--lab);padding:6px 0 6px 12px">
-              <div style="font-size:12px;font-weight:600;color:var(--lab);margin-bottom:2px">${escAttr((o.content&&o.content.label)||'Osservazione')}</div>
+              <div style="font-size:12px;font-weight:600;color:var(--lab);margin-bottom:2px">${escAttr((o.content&&o.content.label)||'Osservazione')}${verificaOsservazione(o)==='cucina'?' <span style="font-weight:500;color:var(--mid)">· Da verificare in cucina</span>':''}</div>
               <div style="font-size:14px;color:var(--dark);line-height:1.4">${escAttr((o.content&&o.content.text)||'')}</div>
             </div>
           `).join('')}
@@ -11107,6 +11204,7 @@ function renderLabRecipe(recipe){
             <div style="border-left:3px solid var(--border);padding:6px 0 6px 12px;opacity:0.7">
               <div style="font-size:12px;font-weight:600;color:var(--mid);margin-bottom:2px">${escAttr((o.content&&o.content.label)||'Osservazione')}</div>
               <div style="font-size:13px;color:var(--mid);line-height:1.4">${escAttr((o.content&&o.content.text)||'')}</div>
+              ${o.content&&o.content.chiusura&&typeof o.content.chiusura.motivo==='string'&&o.content.chiusura.motivo?`<div style="font-size:12px;color:var(--light);line-height:1.4;margin-top:2px">${escAttr(({risolta:'Risolta',superata:'Superata',aggiornata:'Aggiornata'})[o.content.chiusura.esito]||'Chiusa')}: ${escAttr(o.content.chiusura.motivo)}</div>`:''}
             </div>
           `).join('')}
         </div>`:''}

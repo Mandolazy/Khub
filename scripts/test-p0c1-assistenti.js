@@ -30,7 +30,7 @@ async function test(name, fn) { try { await fn(); passed++; console.log('  ok - 
 function extractFunction(m) { const s = html.indexOf(m); if (s === -1) throw new Error('marker ' + m); let d = 0; for (let i = html.indexOf('{', s); i < html.length; i++) { if (html[i] === '{') d++; else if (html[i] === '}') { d--; if (!d) return html.slice(s, i + 1); } } }
 const clone = x => JSON.parse(JSON.stringify(x));
 const CONST = [/var SESSION_SCALING_MASS_TO_GRAMS=\{[^}]*\};/, /var SESSION_SCALING_VOLUME_TO_ML=\{[^}]*\};/, /const UNITS = \[[^\]]*\];/].map(r => (html.match(r) || [''])[0]).join('\n');
-const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', 'function hasM1(v)',
+const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)',
   // Motore dei pesi (per "conversione in grammi da confermare"), con le sue dipendenze.
   'function cnum(n)', 'function sessionScalingUnitFamily(unit)', 'function sessionScalingGenericFamilyTable(family)', 'function resolveSessionScalingConversionToGrams(unit,conversionFact)',

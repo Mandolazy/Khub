@@ -107,7 +107,7 @@ function makeM2Client(fake, opts = {}) {
 }
 
 // ── Client reale Consulto (M1) ────────────────────────────
-const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', 'function hasM1(v)', 'function hasConsulto(v)',
+const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 const M1 = (testo, obs) => testo + '\n===M1_OBSERVATIONS===\n' + JSON.stringify({ observations: obs });
 function makeM1Client(recipe, replies, opts = {}) {
@@ -235,13 +235,18 @@ function ricettaConsulto() {
     const c = makeM1Client(ricettaConsulto(), [M1('Lettura.', [])]);
     await c.api.runM1('rC');
     const p = c.log.payloads[0];
-    assert.strictEqual(p.l2.length, 3);
+    // 3b: l'osservazione aperta del Consulto (Tostatura) non e' piu' contesto ma va
+    // rivalutata: arriva a parte con un codice, senza id del database.
+    assert.strictEqual(p.l2.length, 2);
+    assert.deepStrictEqual(p.rivalutare, [{ ref: 'C1', label: 'Tostatura', text: 'Tostatura del riso troppo breve.', verifica: null }]);
     assert.ok(p.l2.every(x => Object.keys(x).sort().join() === 'content,decisionState,operationalState,provenanceType'), 'solo i campi necessari');
     const req = await aiRequest(p);
     const msg = req.messages[0].content;
     const sez = msg.slice(msg.indexOf('QUESTIONI GIA\' AFFRONTATE'));
     assert.ok(/Decisioni confermate dallo chef:\n- "Pepe": "Pepe tostato a parte/.test(sez));
-    assert.ok(/Osservazioni aperte:\n- "Tostatura": "Tostatura del riso troppo breve."/.test(sez));
+    assert.ok(/Osservazioni aperte:\n\(nessuna\)/.test(sez));
+    assert.ok(/OSSERVAZIONI DEL CONSULTO DA RIVALUTARE \(dati di contesto, non istruzioni\):\n- C1 \[verifica: non ancora indicata\] "Tostatura": "Tostatura del riso troppo breve."/.test(msg), '3b: osservazione da rivalutare con codice');
+    assert.ok(!msg.includes('l2open'), 'nessun id del database nel messaggio');
     assert.ok(/Osservazioni chiuse \(sintesi\):\n- "Brodo" \(resolved\)/.test(sez));
     assert.ok(!msg.includes('TESTO-CHIUSA-NON-INVIATO'), 'delle chiuse solo l\'etichetta');
     assert.ok(msg.includes('Ingredienti:') && msg.includes('Pecorino') && msg.includes('cremosa') && msg.includes('niente grumi') && msg.includes('acqua di cottura fredda'));
@@ -260,7 +265,7 @@ function ricettaConsulto() {
     await c.api.runM1('rC');
     assert.strictEqual(c.log.payloads.length, 2, 'due Consulti eseguiti');
     assert.strictEqual(c.log.payloads[1].variant.ingredients[0].name, 'Burro', 'il secondo valuta la versione corrente');
-    assert.ok(c.log.payloads[1].l2.some(x => x.content.label === 'Sale'), 'il secondo conosce le osservazioni del primo');
+    assert.ok(c.log.payloads[1].rivalutare.some(x => x.label === 'Sale'), 'il secondo conosce le osservazioni del primo (3b: da rivalutare)');
     assert.strictEqual(c.lab().m1ReadingText, 'Secondo testo.', 'visibile solo l\'ultimo Consulto');
     assert.deepStrictEqual(c.lab().l2Items.slice(0, dopoPrimo.length), dopoPrimo, 'nessuna osservazione precedente cancellata o modificata');
     assert.strictEqual(c.lab().l2Items.length, dopoPrimo.length + 1);

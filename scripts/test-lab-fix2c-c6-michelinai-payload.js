@@ -34,7 +34,7 @@ async function loadHandler() {
 }
 const clone = x => JSON.parse(JSON.stringify(x));
 
-const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', 'function hasM1(v)',
+const SRC = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)',
   'function costruisciPayloadM2(recipeId, message, classification)', 'async function runM1(recipeId)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 
