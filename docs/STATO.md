@@ -9,7 +9,7 @@ Legenda:
 
 ## 1. Versione in Production
 
-- **Rilascio del 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. Collaudo in Production della fondatrice: da completare [C].
+- **Rilascio del 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. **Collaudo funzionale in Production concluso con esito positivo; A6 chiuso** [F, 9/12] (dettaglio al §3).
 - **Deploy per il ripristino:** `ArVTZZPkQ` — commit `fcd1b2a`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di A6, dominio `khub-gold.vercel.app` [F, pannello Vercel, 9/12]; indirizzo del deployment `khub-3ab7d9yfz-michela-s-projects1.vercel.app`, creato il 6/12/2026 18:43 UTC [V, GitHub]. Codice applicativo identico ad `a2ad7dc`. Ripristino: in Vercel, rimettere in Production quel deployment; i dati creati con A6 restano leggibili dalla versione precedente [V, codice].
 - Versioni precedenti: `a2ad7dc` (rilascio del 26/11/2026, fast-forward da `5438639`, senza Preview) [V]; il 6/12/2026 `main` ha ricevuto solo i documenti del protocollo (`fcd1b2a`) [V]. Deploy più vecchio per il rollback: `J9JmVm4Pa` (commit `5438639`) [F].
 
@@ -33,7 +33,9 @@ Legenda:
 
 - Schede e Ricette; LAB; validazione e attivazione; Ricette attive protette.
 - Produzione: sessioni, controlli, timer, note, storico e Storico per ricetta.
-- **Resa e porzioni (A6, dal 9/12):** l'obiettivo si sceglie per la singola produzione («Come da ricetta», quantità nella grandezza della resa, peso totale, porzioni × peso); intestazione, elenchi, Schede e PDF mostrano la resa della ricetta; lo Storico mostra obiettivo e resa riportata alla formulazione originale; Consulto e MichelinAI ricevono la resa [V, test e demo locale]. Collaudo in Production da completare [C].
+- **Resa e porzioni (A6, dal 9/12):** l'obiettivo si sceglie per la singola produzione («Come da ricetta», quantità nella grandezza della resa, peso totale, porzioni × peso); intestazione, elenchi, Schede e PDF mostrano la resa della ricetta; lo Storico mostra obiettivo e resa riportata alla formulazione originale; Consulto e MichelinAI ricevono la resa [V, test e demo locale].
+  - **Collaudo in Production del 9/12, esito positivo** [F]: creazione, salvataggio e persistenza di Schede e Ricette; validazione e attivazione; separazione tra resa dichiarata e peso finito teorico; produzione «Come da ricetta»; ridimensionamento in peso, porzioni e pezzi; Calcolo rapido; Storico e compatibilità con le produzioni precedenti; scostamento e normalizzazione della resa effettiva; PDF; importazione e conservazione delle informazioni della fonte; corretta interpretazione di resa dichiarata e peso teorico da parte di MichelinAI.
+  - Il contenuto inviato all'AI in Production non è stato ispezionato direttamente: verificato solo dai test e dalle risposte di MichelinAI [C].
 - Calcolo rapido; PDF; Condividi (vedi sotto); Famiglie; Confronto.
 - Import Engine: link (dati strutturati schema.org), testo, foto; video esclusi.
 - Idee: creazione, conversazione con MichelinAI, «Prepara la Ricetta», passaggio al LAB.
@@ -111,7 +113,7 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 ## 8. Interventi concordati (in ordine)
 
 1. Definizione del protocollo condiviso (`CLAUDE.md`, `STATO.md`, `DECISIONI.md`) — approvato e integrato in `main` il 6/12/2026; operativo.
-2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production da completare.
+2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production positivo; **chiuso**.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio.
 4. Collaudo delle correzioni.
 5. Ripresa dello sviluppo delle funzionalità.
@@ -123,6 +125,13 @@ Per i punti 2 e 3, soluzione tecnica, gestione dei dati preesistenti e perimetro
 - Chiave Anthropic storica e token GitHub: vedi §6 [C].
 - Origine dei valori 68 × 20 della ricetta importata del collaudo; numero di Ricette e sessioni con Obiettivo diverso dalla resa [C]. Dopo A6 i vecchi valori restano nel database ma non sono più usati.
 - Condividi: eventuale rimozione da valutare separatamente (DECISIONI A9).
+- **Possibili migliorie emerse dal collaudo di A6** (annotate, non decise né pianificate):
+  - campo «Resa prevista» del LAB più riconoscibile;
+  - ridondanza tra le modalità «In peso» e «Peso totale» quando la resa è espressa in peso;
+  - accesso più intuitivo allo Storico;
+  - leggibilità della resa normalizzata nello Storico;
+  - distinzione terminologica tra peso teorico e peso effettivo;
+  - salvare un'importazione come Idea: non implementato nell'interfaccia; il server e il database gestiscono già Idee di tipo «testo» con anteprima (P2-a.1), ma nessuna schermata le crea. Oggi l'importazione apre sempre l'anteprima della Ricetta, in tutte le modalità; non è una regressione di A6 [V].
 - Codice rimasto senza uso dopo A6: `targetSummaryShort`, `targetPrintParts`, `onVarPortions`, `onVarGpp`, `onVarIngQty`; lettura dei campi Porzioni/G per porzione (non più presenti) nel salvataggio dell'anteprima di importazione [V]. Nessun effetto; pulizia da valutare.
 - Rivalutazione del metodo operativo prima dell'ingresso di utenti esterni (DECISIONI E8, E9).
 - Appunti della Ricetta e risultati di Produzione nel contesto AI: rinviati (DECISIONI D2, D6).
