@@ -1,6 +1,6 @@
 # KHUB — Stato del progetto
 
-**Aggiornato al:** 6 dicembre 2026.
+**Aggiornato al:** 9 dicembre 2026.
 
 Legenda:
 - **[V]** verificato direttamente in una sessione Claude Code (repository, codice, test);
@@ -9,11 +9,9 @@ Legenda:
 
 ## 1. Versione in Production
 
-- Codice applicativo in Production: commit `a2ad7dc548866616d42d72d13b728fbf6034b49d` [V]. Integrazione di Import Engine, quantità P0-c e Idee (da `5438639`) con Fase 1A, P1 e P2.
-- Il 6/12/2026 `main` ha ricevuto, con avanzamento fast-forward, solo i tre documenti del protocollo condiviso; il codice applicativo è invariato rispetto ad `a2ad7dc` [V].
-- Rilascio del 26/11/2026: avanzamento fast-forward da `5438639`, senza Preview, su decisione della fondatrice [V].
-- Deploy Vercel in Production sul commit `a2ad7dc` [F].
-- Deploy precedente per il rollback: `J9JmVm4Pa` (commit `5438639`) [F].
+- **Rilascio del 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. Collaudo in Production della fondatrice: da completare [C].
+- **Deploy per il ripristino:** il deployment Production precedente al rilascio è quello del commit `fcd1b2a` (`khub-3ab7d9yfz-michela-s-projects1.vercel.app`, creato il 6/12/2026 18:43 UTC), con codice applicativo identico ad `a2ad7dc` [V, dagli stati di deployment su GitHub]. Ripristino: in Vercel, rimettere in Production quel deployment; i dati creati con A6 restano leggibili dalla versione precedente [V, codice].
+- Versioni precedenti: `a2ad7dc` (rilascio del 26/11/2026, fast-forward da `5438639`, senza Preview) [V]; il 6/12/2026 `main` ha ricevuto solo i documenti del protocollo (`fcd1b2a`) [V]. Deploy più vecchio per il rollback: `J9JmVm4Pa` (commit `5438639`) [F].
 
 ## 2. Architettura e ambienti
 
@@ -25,8 +23,9 @@ Legenda:
 - **AI:** Anthropic `claude-sonnet-5-5` per Consulto (M1), MichelinAI LAB (M2), MichelinAI Idee, importazione, rese e voce [V].
 - **Ambienti:**
   - Production = branch `main` su Vercel + progetto Supabase Production, piano Free [V];
-  - Preview = tutti gli altri branch [V];
+  - Preview = solo i branch ammessi dall'impostazione Vercel «Ignored Build Step»; per gli altri la build viene annullata (verificato su `8239df3`, 6/12) [V];
   - Preview e Production usano configurazioni Supabase distinte [F]; KHUB Test è il progetto Supabase separato.
+  - **Metodo della fase MVP** (DECISIONI E9): una sola sessione operativa alla volta; collaudo principale in Production previa valutazione dei rischi; KHUB Test solo per interventi che richiedono un ambiente isolato, non mantenuto allineato.
 - **Applicazione monoutente:** una password; nessun utente od organizzazione nei dati [V].
 - Mappa completa: audit generale del 5/12, §2.
 
@@ -34,7 +33,8 @@ Legenda:
 
 - Schede e Ricette; LAB; validazione e attivazione; Ricette attive protette.
 - Produzione: sessioni, controlli, timer, note, storico e Storico per ricetta.
-- Calcolo rapido; PDF; Condividi; Famiglie; Confronto.
+- **Resa e porzioni (A6, dal 9/12):** l'obiettivo si sceglie per la singola produzione («Come da ricetta», quantità nella grandezza della resa, peso totale, porzioni × peso); intestazione, elenchi, Schede e PDF mostrano la resa della ricetta; lo Storico mostra obiettivo e resa riportata alla formulazione originale; Consulto e MichelinAI ricevono la resa [V, test e demo locale]. Collaudo in Production da completare [C].
+- Calcolo rapido; PDF; Condividi (vedi sotto); Famiglie; Confronto.
 - Import Engine: link (dati strutturati schema.org), testo, foto; video esclusi.
 - Idee: creazione, conversazione con MichelinAI, «Prepara la Ricetta», passaggio al LAB.
 - Consulto ripetibile; MichelinAI con continuità degli ultimi 6 scambi; conoscenze consolidate (L3) in sola lettura.
@@ -42,13 +42,14 @@ Legenda:
 - Nel codice resta la vecchia vista «Ricetta Madre V2» della grafica classica: è un residuo dell'architettura precedente (decisione A1) [V].
 
 **Anomalie note (analizzate, non ancora corrette)** [V]:
-- **Resa:** due sistemi indipendenti, cioè resa dichiarata e «Obiettivo di Produzione» nascosto e salvato sulla ricetta. Produzione, Calcolo rapido, PDF, Condividi e contesto AI possono usare valori incoerenti. Audit resa del 5/12; principi in DECISIONI A6.
+- **Resa:** l'anomalia dei due sistemi (resa dichiarata e «Obiettivo di Produzione») è corretta da A6 in Produzione, Calcolo rapido, PDF, Schede, Storico, importazione e contesto AI [V]; resta solo in **Condividi**.
+- **Condividi:** possibile residuo dell'architettura precedente (DECISIONI A9); usa ancora i vecchi valori Porzioni/G per porzione; nessun intervento previsto.
 - **Consulto:** le osservazioni precedenti non vengono rivalutate; quelle risolte restano aperte e visibili. Audit Consulto del 5/12; decisione C5.
 - **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi.
 
 ## 4. Repository
 
-- 12 branch remoti [V]: `main`, `docs/protocollo-sviluppo`, `claude/integrazione-main-p1-p2`, `claude/amazing-allen-p4rz9q`, `rc/khub-idee-import`, `production-pre-direzione-3`, `production-pre-colori-d3`, `recupero/direzione-3`, `feat/history-remove-aggregate-summary`, `hotfix/sonnet-5-5`, `feat/canonical-ingredients-ci3`, `claude/dreamy-rubin-ysj8o8`.
+- 13 branch remoti [V, 9/12]: `claude/busy-newton-x2ecwu` (A6, integrato), `main`, `docs/protocollo-sviluppo`, `claude/integrazione-main-p1-p2`, `claude/amazing-allen-p4rz9q`, `rc/khub-idee-import`, `production-pre-direzione-3`, `production-pre-colori-d3`, `recupero/direzione-3`, `feat/history-remove-aggregate-summary`, `hotfix/sonnet-5-5`, `feat/canonical-ingredients-ci3`, `claude/dreamy-rubin-ysj8o8`.
 - 10 tag di archivio (`archivio/*`, `production/*`); 210 commit storici tutti raggiungibili [V, 5/12].
 - Nessuna protezione di branch o tag su GitHub [F].
 
@@ -64,7 +65,7 @@ Legenda:
   - 31 Ricette con firma del contenuto ma senza data di modifica [F]; questione rinviata, senza date retroattive (DECISIONI E7);
   - lo script `docs/proposte/elimina_scheda_se_vuota.sql` non si installa più dopo la 0013 [V];
   - nessun registro automatico delle migrazioni applicate: `schema_migrations` è vuoto [F].
-- **KHUB Test:** stato delle migrazioni 0015 e 0016 [C].
+- **KHUB Test:** stato delle migrazioni 0015 e 0016 [C]. Non mantenuto allineato nella fase MVP (DECISIONI E9). Nella Preview di A6 (6–9/12) il salvataggio di una Scheda non è riuscito; la verifica sul codice esclude una regressione di A6 (salvataggio invariato, stesso esito con `main` e A6 nella demo locale) [V]; causa nell'ambiente di prova non verificata [C].
 - Gli «Stato» scritti nei documenti `docs/migrations/*` e `docs/import-engine/*` sono **storici**: questo file è l'unica fonte dello stato attuale.
 
 ## 6. Backup, sicurezza e verifiche
@@ -72,7 +73,8 @@ Legenda:
 - **Git:** backup completo sul Mac (copia speculare e bundle), checksum e prova di ripristino del repository riusciti, 26–27/11 [F].
 - **Database Production:**
   - backup manuale del **solo schema `public`**, del 26/11 alle 21:53 (832 KB, 18 tabelle); integrità e leggibilità verificate [F];
-  - **non è stata effettuata una prova di ripristino dell'intero database** [F].
+  - **non è stata effettuata una prova di ripristino dell'intero database** [F];
+  - backup prima del rilascio di A6: **da registrare** (dati forniti dalla fondatrice) [F].
 - **Supabase Free:** nessun backup automatico; sospensione per inattività già avvenuta (dicembre) [F].
 - **Materiali di lavoro delle sessioni:** ZIP del 27/11 conservato dalla fondatrice [F].
 - **Chiave Anthropic storica** esposta nei commit di maggio 2026 (mascherata `sk-ant-api03-NmT…4gAA`):
@@ -85,11 +87,12 @@ Legenda:
 
 ## 7. Test
 
-**Suite ordinaria:** 70 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
+**Suite ordinaria:** 71 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
 
-Esito di riferimento al 5/12 su `a2ad7dc` [V]:
-- **69 superate** (1.759 verifiche);
+Esito di riferimento al 9/12 su `8239df3` (A6) [V]:
+- **70 superate**, compreso il nuovo `test-a6-resa-produzione` (fallisce sul codice precedente);
 - **1 fallita nota:** `test-m2-contract`, contratto superato.
+- Rispetto al 5/12 (`a2ad7dc`: 69 superate) cambiano solo il test nuovo e i test aggiornati per A6 (impronte delle funzioni toccate, letture della resa, importazione).
 
 **Test che richiedono servizi reali:** `test-m1-live` (applicazione pubblicata e AI reale) e `test-supabase-roundtrip` (database reale).
 - Sono esclusi dalla suite ordinaria.
@@ -101,7 +104,7 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 ## 8. Interventi concordati (in ordine)
 
 1. Definizione del protocollo condiviso (`CLAUDE.md`, `STATO.md`, `DECISIONI.md`) — approvato e integrato in `main` il 6/12/2026; operativo.
-2. Correzione dell'architettura della resa e delle porzioni.
+2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production da completare.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio.
 4. Collaudo delle correzioni.
 5. Ripresa dello sviluppo delle funzionalità.
@@ -111,7 +114,10 @@ Per i punti 2 e 3, soluzione tecnica, gestione dei dati preesistenti e perimetro
 ## 9. Questioni aperte o rinviate
 
 - Chiave Anthropic storica e token GitHub: vedi §6 [C].
-- Origine dei valori 68 × 20 della ricetta importata del collaudo; numero di Ricette e sessioni con Obiettivo diverso dalla resa [C].
+- Origine dei valori 68 × 20 della ricetta importata del collaudo; numero di Ricette e sessioni con Obiettivo diverso dalla resa [C]. Dopo A6 i vecchi valori restano nel database ma non sono più usati.
+- Condividi: eventuale rimozione da valutare separatamente (DECISIONI A9).
+- Codice rimasto senza uso dopo A6: `targetSummaryShort`, `targetPrintParts`, `onVarPortions`, `onVarGpp`, `onVarIngQty`; lettura dei campi Porzioni/G per porzione (non più presenti) nel salvataggio dell'anteprima di importazione [V]. Nessun effetto; pulizia da valutare.
+- Rivalutazione del metodo operativo prima dell'ingresso di utenti esterni (DECISIONI E8, E9).
 - Appunti della Ricetta e risultati di Produzione nel contesto AI: rinviati (DECISIONI D2, D6).
 - Nuova Bozza da Ricetta attiva con continuità selettiva: principio approvato, implementazione rinviata (DECISIONI A2).
 - Ricette senza data di modifica: rinviata (DECISIONI E7).
