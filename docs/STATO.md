@@ -1,6 +1,6 @@
 # KHUB — Stato del progetto
 
-**Aggiornato al:** 9 dicembre 2026 (rilascio di 3b).
+**Aggiornato all':** 11 dicembre 2026 (rilascio della correzione di 3b).
 
 Legenda:
 - **[V]** verificato direttamente in una sessione Claude Code (repository, codice, test);
@@ -9,8 +9,19 @@ Legenda:
 
 ## 1. Versione in Production
 
-- **Rilascio del 9/12/2026 (notte): 3b, rivalutazione delle osservazioni del Consulto** — commit `7910986` e `915735a` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `646f300` (DECISIONI C5, E12) [V]. Modifiche a `khub_mvp.html` e `api/chat.js` (istruzioni e messaggio del Consulto); nessuna modifica allo schema del database, alle configurazioni, a MichelinAI o a Idee [V]. Prima del rilascio: nuovo backup del database Production effettuato e verificato [F, 9/12]; `main` invariato e nessuna sessione o branch concorrente [V]. **Implementato e pubblicato; collaudo funzionale con AI reale in attesa** [V/F].
-- **Deploy per il ripristino di 3b:** il deployment Production di `main` `646f300` (3a chiuso), «Ready» e «Current» prima del rilascio di 3b [F, pannello Vercel, 9/12]; indirizzo `khub-mzfk562fm-michela-s-projects1.vercel.app`, creato il 9/12/2026 23:13 UTC [V, GitHub]. Identificativo breve del deployment in Vercel non riportato in questa sessione [C]. Ripristino: in Vercel, rimettere in Production quel deployment. Il ripristino del codice **non** riporta le osservazioni del Consulto allo stato precedente: la versione precedente le legge correttamente (le osservazioni chiuse compaiono in «Risolte / evolute»; i campi aggiunti al contenuto vengono ignorati) [V, codice]; per tornare allo stato precedente dei dati serve il backup del 9/12 [F].
+- **Rilascio dell'11/12/2026: correzione di 3b (persistenza delle osservazioni «aggiornate»)** — commit `f71338a` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `c31fce3` [V]. Solo `khub_mvp.html` e test; nessuna modifica a server, schema del database, vincoli, configurazioni, MichelinAI o Idee [V]. Prima del rilascio: `main` invariato a `c31fce3`, nessuna sessione o branch concorrente, suite ordinaria eseguita [V]; nuovo backup Production [F, 11/12] (§6). **3b non è chiuso: collaudo funzionale in Production in attesa** [F].
+  - **Problema riscontrato nel collaudo del 9–11/12** [F, log Vercel]: con l'esito «aggiornata» la nuova osservazione del Consulto veniva salvata con `source_l2_item_id` valorizzato; il database la rifiutava (errore 23514, vincolo `l2_items_handoff_iff_source_chk`: il riferimento è ammesso solo per la provenienza `handoff`, osservazione ripresa da un'altra Ricetta). Il salvataggio falliva a ogni tentativo, anche con «Non salvato · Riprova». La rivalutazione nell'interfaccia funzionava (vaniglia aggiornata, raffreddamento superato, osservazioni «cucina» aperte) [F].
+  - **Salvataggio parziale** [F, query di sola lettura dell'11/12]: le varianti sono scritte prima delle osservazioni, quindi nel database è rimasto il testo del nuovo Consulto mentre nessuna osservazione è stata scritta (la richiesta delle osservazioni è unica e viene rifiutata per intero). Nessuna correzione manuale dei dati: il testo sarà sostituito dal prossimo Consulto su quella Ricetta.
+  - **Esiti delle verifiche SQL di sola lettura** [F, 11/12]: (a) vincolo effettivo identico alle migrazioni 0001/0002; (b) 192 osservazioni m1 e 14 m2, tutte con `source_l2_item_id` nullo; (c) osservazione originale sulla vaniglia presente, aperta, senza chiusura di 3b; nuova osservazione assente; (d) testo del nuovo Consulto presente nella variante (la query fornita citava `variants.updated_at`, colonna inesistente: eseguita senza); (e) nessuna osservazione con chiusura o classificazione di 3b nel database.
+  - **Correzione** (soluzione A, approvata): schema, vincolo e significato di `source_l2_item_id` invariati; la nuova osservazione resta m1 con `source_l2_item_id` nullo e indica nel contenuto `precedente`, la precedente indica `sostituitaDa`; KHUB controlla prima di salvare che i collegamenti siano coerenti, nei due versi e nella stessa Ricetta [V, codice e test]. La compatibilità con il database reale è verificata solo con il vincolo riprodotto nei test, non su Supabase [C fino al collaudo].
+  - Causa: i test simulati e la demo locale non applicano i vincoli del database; l'unico test con questa regola (`test-supabase-roundtrip`) richiede il database reale ed è escluso dalla suite. Da qui la regola sulla persistenza in `CLAUDE.md` §4.
+  - La pagina rimasta aperta durante il collaudo esegue il codice precedente: va ricaricata (accettando l'avviso) prima di ripetere il Consulto.
+- **Riferimenti per il ripristino (distinti):**
+  - **`646f300` — `BEWYZTEXw`**: versione precedente a 3b, senza il difetto individuato; «Ready» verificato dalla fondatrice prima del nuovo backup, **non ricontrollato dopo** [F/C]; indirizzo `khub-mzfk562fm-michela-s-projects1.vercel.app` [V, GitHub].
+  - **`c31fce3`**: versione immediatamente precedente alla correzione, **con il difetto noto** (salvataggio delle osservazioni «aggiornate» rifiutato); indirizzo `khub-nofmbblsb-michela-s-projects1.vercel.app` [V, GitHub].
+  - Il ripristino del codice non cambia i dati; per riportare i dati allo stato precedente serve il backup dell'11/12 (§6).
+- **Rilascio del 9/12/2026 (notte): 3b, rivalutazione delle osservazioni del Consulto** (pubblicato con il commit `c31fce3`) — commit `7910986` e `915735a` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `646f300` (DECISIONI C5, E12) [V]. Modifiche a `khub_mvp.html` e `api/chat.js` (istruzioni e messaggio del Consulto); nessuna modifica allo schema del database, alle configurazioni, a MichelinAI o a Idee [V]. Prima del rilascio: nuovo backup del database Production effettuato e verificato [F, 9/12]; `main` invariato e nessuna sessione o branch concorrente [V]. **Implementato e pubblicato; collaudo funzionale con AI reale in attesa** [V/F].
+- **Deploy per il ripristino di 3b:** `BEWYZTEXw` [F, 11/12], il deployment Production di `main` `646f300` (3a chiuso), «Ready» e «Current» prima del rilascio di 3b [F, pannello Vercel, 9/12]; indirizzo `khub-mzfk562fm-michela-s-projects1.vercel.app`, creato il 9/12/2026 23:13 UTC [V, GitHub]. Ripristino: in Vercel, rimettere in Production quel deployment. Il ripristino del codice **non** riporta le osservazioni del Consulto allo stato precedente: la versione precedente le legge correttamente (le osservazioni chiuse compaiono in «Risolte / evolute»; i campi aggiunti al contenuto vengono ignorati) [V, codice]; per tornare allo stato precedente dei dati serve il backup del 9/12 [F] (o quello dell'11/12, vedi sopra).
 - **Rilascio del 9/12/2026 (sera): 3a, clic persi e salvataggio automatico** — commit `b3fbbec` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `39d9869` (DECISIONI E12) [V]. Solo interfaccia (`khub_mvp.html`): nessuna modifica al database, alle configurazioni, al server o alla logica AI [V]. Pubblicato in Production con il commit `ce3dc42` (codice di `b3fbbec` più i documenti) [V, GitHub]. **Collaudo funzionale in Production concluso con esito positivo per le verifiche principali; 3a chiuso con limiti residui documentati** [F, 9/12] (dettaglio al §3).
 - **Deploy per il ripristino di 3a:** `16CEzDHok` — commit `39d9869`, branch `main`, Production, «Ready, Latest, Current» prima del rilascio di 3a [F, pannello Vercel, 9/12]. Ripristino: in Vercel, rimettere in Production quel deployment; 3a non cambia i dati salvati né il loro formato [V, codice].
 - **Rilascio precedente, 9/12/2026: A6, resa e porzioni (R1, R2, R3)** — commit `8239df3` più l'aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `fcd1b2a` (DECISIONI A6, E11) [V]. Nessuna migrazione e nessuna modifica allo schema del database [V]. **Collaudo funzionale in Production concluso con esito positivo; A6 chiuso** [F, 9/12] (dettaglio al §3); documenti aggiornati in `39d9869`.
@@ -54,7 +65,8 @@ Legenda:
   - il Consulto riceve a parte le proprie osservazioni aperte e non confermate (codici C1, C2…, nessun identificativo) e indica per ciascuna risolta, aggiornata, pertinente o superata, con motivazione; ogni osservazione indica se si verifica dalla ricetta o in cucina; decisioni confermate e osservazioni di MichelinAI restano contesto e non vengono modificate [V];
   - le regole sono applicate da KHUB: «risolta» solo per osservazioni verificabili dalla ricetta; un'osservazione già classificata «cucina» non si riclassifica e si chiude solo come superata; motivazione obbligatoria; «aggiornata» crea una nuova osservazione collegata alla precedente [V];
   - risultato scartato se durante il Consulto cambiano ingredienti, passaggi, porzioni, note, nome della Ricetta o resa dichiarata con la sua unità [V];
-  - salvataggio non confermato: il risultato resta in pagina con gli stessi identificativi, «Non salvato · Riprova» (salvataggio di 3a) e «Consulto effettuato · non ancora salvato» nel pannello; il nuovo tentativo salva senza nuova chiamata AI; nessuna duplicazione anche se il server aveva già scritto (verificato con risposta del server persa nella demo locale) [V].
+  - salvataggio non confermato: il risultato resta in pagina con gli stessi identificativi, «Non salvato · Riprova» (salvataggio di 3a) e «Consulto effettuato · non ancora salvato» nel pannello; il nuovo tentativo salva senza nuova chiamata AI; nessuna duplicazione anche se il server aveva già scritto (verificato con risposta del server persa nella demo locale, che non applica i vincoli del database) [V]. **Correzione dell'11/12:** il collaudo in Production ha mostrato che con `c31fce3` il salvataggio delle osservazioni «aggiornate» era rifiutato dal database (vedi §1); la frase precedente valeva solo per la demo locale [F/V];
+  - «aggiornata»: collegamento storico nel contenuto (`precedente` / `sostituitaDa`), `source_l2_item_id` sempre nullo per il Consulto (dall'11/12, `f71338a`) [V].
   Limiti residui: non verificato con l'AI reale [C]; le osservazioni esistenti non ancora classificate possono essere classificate «ricetta» e chiuse al primo Consulto [V, codice]; una chiusura errata dell'AI non si annulla dall'interfaccia (per C5 nessuna chiusura o riapertura manuale), motivazione e storico restano visibili [V]; chiudendo la pagina confermando l'avviso del browser un Consulto non ancora salvato si perde, come ogni modifica non salvata (limite di 3a) [V, codice].
 - **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi. **Corretta da 3a** (rilascio del 9/12, `b3fbbec`), compresa la finestra di 3 secondi dopo la validazione in cui una modifica non veniva salvata [V, codice e test]. **Collaudo in Production positivo, 3a chiuso** [F, 9/12]. Verifiche superate [F]: Nuovo Consulto al primo clic dopo una modifica; aggiunta di un ingrediente al primo clic dopo una modifica; avviso del browser con modifiche non ancora salvate; modifiche presenti dopo «Salvato» e ricaricamento; ricaricamento senza avviso dopo il salvataggio; riordinamento dei passaggi nella Direzione 3 con persistenza del nuovo ordine.
   Limiti residui, non bloccanti, nessuna correzione autorizzata in questa fase [F]:
@@ -97,6 +109,11 @@ Legenda:
     - collegamento tramite Session pooler, password digitata a mano; nessuna modifica a password o configurazioni;
     - **nessuna prova di ripristino effettuata**;
     - procedura per i prossimi rilasci: `docs/release/backup-production.md`.
+  - **backup prima del rilascio della correzione di 3b, 11/12/2026 alle 22:11** [F]:
+    - file `KHUB-production-20261211-221042.dump`, 870 KB; `TABLE DATA`: 18; `pg_restore --list` eseguito correttamente;
+    - SHA-256 `c1026b52df199d04d231643e8c30f2cba6bd57ee5c42a618bb2d0b961c8a169e`;
+    - comprende il salvataggio parziale del collaudo di 3b (testo del Consulto senza le osservazioni); precede la prima scrittura di dati di 3b nel database;
+    - **nessuna prova di ripristino completo effettuata**.
 - **Supabase Free:** nessun backup automatico; sospensione per inattività già avvenuta (dicembre) [F].
 - **Materiali di lavoro delle sessioni:** ZIP del 27/11 conservato dalla fondatrice [F].
 - **Chiave Anthropic storica** esposta nei commit di maggio 2026 (mascherata `sk-ant-api03-NmT…4gAA`):
@@ -111,7 +128,12 @@ Legenda:
 
 **Suite ordinaria:** 73 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
 
-Esito di riferimento al 9/12 su `915735a` (3b) [V]:
+Esito di riferimento all'11/12 su `f71338a` (correzione di 3b) [V]:
+- **72 superate su 73**; `test-3b-consulto-rivalutazione` ha 21 casi e i suoi server simulati applicano il vincolo reale `l2_items_handoff_iff_source_chk`, letto dalle migrazioni; sul codice `c31fce3` falliscono R5, R12, R14–R16, R18, R20, R21 (rifiuto del database come nel collaudo);
+- **1 fallita nota:** `test-m2-contract` (stesso controllo).
+- `test-supabase-roundtrip` (database reale) non eseguito.
+
+Esito precedente al 9/12 su `915735a` (3b) [V]:
 - **72 superate**, compreso il nuovo `test-3b-consulto-rivalutazione` (18 casi, risposte AI simulate; tutti falliscono su `646f300`; R18 descrive anche un comportamento già presente nella prima versione di 3b);
 - **1 fallita nota:** `test-m2-contract`, contratto superato (stesso controllo di prima).
 - Rispetto a `b3fbbec` cambiano il test nuovo, le impronte e gli elenchi delle funzioni modificate e i simulatori del Consulto; in `test-m1` e `test-p2-continuita-consulto` i controlli sul vecchio ripristino del Consulto descrivono il nuovo comportamento autorizzato (risultato in pagina «Non salvato · Riprova»).
@@ -134,7 +156,7 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
 2. Correzione dell'architettura della resa e delle porzioni — A6 (R1–R3) integrato in `main` il 9/12/2026; collaudo in Production positivo; **chiuso**.
 3. Correzione del Consulto e dei problemi di clic e autosalvataggio, in due interventi (DECISIONI E12, C5):
    - **3a** — clic persi e salvataggio automatico: integrato in `main` e rilasciato il 9/12/2026; collaudo in Production positivo; **chiuso** con limiti residui documentati (§3);
-   - **3b** — rivalutazione delle osservazioni del Consulto (C5): integrato in `main` e rilasciato il 9/12/2026; **collaudo funzionale con AI reale in attesa** (caso di riferimento «senza zucchero»); non ancora chiuso.
+   - **3b** — rivalutazione delle osservazioni del Consulto (C5): rilasciato il 9/12/2026; collaudo sospeso l'11/12 per il rifiuto del database sulle osservazioni «aggiornate»; correzione rilasciata l'11/12 (`f71338a`); **collaudo funzionale in Production in attesa**; non ancora chiuso.
 4. Collaudo delle correzioni.
 5. Ripresa dello sviluppo delle funzionalità.
 

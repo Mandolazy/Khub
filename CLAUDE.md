@@ -61,6 +61,12 @@ Un push su un branch genera una **Preview** su Vercel solo se il branch è ammes
 - **Database:**
   - ogni modifica allo schema è un nuovo file in `supabase/migrations/` con verifica di sola lettura prima e dopo e script di rollback;
   - lo applica la fondatrice, solo dopo approvazione.
+- **Persistenza (regola obbligatoria, decisione della fondatrice dell'11/12/2026):** ogni intervento che cambia cosa viene salvato o come (campi, valori, collegamenti, ordine o forma delle scritture) deve verificare **prima** di implementare:
+  - le migrazioni in `supabase/migrations/` che riguardano le tabelle e le colonne coinvolte;
+  - i vincoli effettivi del database Production su quelle tabelle (controlli, chiavi, valori ammessi), con query di sola lettura eseguite dalla fondatrice quando serve;
+  - i test di compatibilità pertinenti (per esempio `test-supabase-roundtrip`, solo con autorizzazione), e riprodurre i vincoli reali nei test simulati.
+  
+  I soli test simulati e la demo locale non dimostrano la compatibilità con il database reale: non applicano i vincoli. Nel piano e nel resoconto va indicato cosa è stato verificato e cosa resta da confermare.
 - **Sicurezza:**
   - testi dell'utente e contenuti AI vanno mostrati con la protezione appropriata al punto in cui compaiono (testo in pagina, attributi, indirizzi, PDF, testi condivisi); mai inseriti come codice eseguibile;
   - nessuna chiave o credenziale nel codice, nei documenti o nella chat;
