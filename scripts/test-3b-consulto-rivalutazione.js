@@ -15,6 +15,12 @@
  * stessi identificativi, nessuna duplicazione; controllo «Ricetta cambiata»
  * esteso a nome e resa dichiarata. Falliscono sulla prima versione di 3b
  * (7910986), che ripristinava lo stato precedente.
+ * R5, R14, R16 e R19-R21 (correzione autorizzata dopo il collaudo in
+ * Production): il server simulato applica il vincolo reale del database
+ * l2_items_handoff_iff_source_chk (letto dalle migrazioni); il collegamento
+ * di un'osservazione «aggiornata» sta nel contenuto (precedente /
+ * sostituitaDa) e source_l2_item_id resta vuoto. Falliscono su c31fce3,
+ * il codice pubblicato al collaudo.
  * Uso: node scripts/test-3b-consulto-rivalutazione.js
  */
 'use strict';
@@ -40,6 +46,13 @@ function extract(m) {
 }
 const clone = x => JSON.parse(JSON.stringify(x));
 
+// ── Vincolo reale del database su l2_items (migrazioni 0001 e 0002) ──
+// Riga come la scrive saveToSupabase (stessa corrispondenza dei campi, controllata in R19).
+const VINCOLO_SQL = "check ((provenance_type = 'handoff') = (source_l2_item_id is not null))";
+const rigaDb = l2 => ({ provenance_type: l2.provenanceType, source_l2_item_id: l2.sourceL2ItemId || null });
+const accettataDalDb = l2 => { const r = rigaDb(l2); return (r.provenance_type === 'handoff') === (r.source_l2_item_id !== null); };
+const tutteAccettate = recipe => (recipe.labVersions || []).every(v => (v.l2Items || []).every(accettataDalDb));
+
 // ── Server reale: cosa riceverebbe il modello ──
 let handler;
 async function loadHandler() {
@@ -59,7 +72,7 @@ let CLIENT_M1;
 try {
   CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()',
     'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)',
-    'function improntaConsulto(recipe,v)', 'function consultoNonSalvato(variantId)', 'function aggiornaConsultiSalvati()',
+    'function improntaConsulto(recipe,v)', 'function collegamentiConsultoCoerenti(l2Items)', 'function consultoNonSalvato(variantId)', 'function aggiornaConsultiSalvati()',
     'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)',
     'function hasM1(v)', 'function hasConsulto(v)',
     'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
@@ -78,11 +91,11 @@ function makeClient(recipe, replies, opts = {}) {
   const api = new Function('fetch', 'log', 'KhubBaseline', 'KhubReconciliation', 'opts', 'console', `
     var S={recipes:[], m1Loading:false, m1LoadingKey:null, m1Error:{}};
     function render(){} function toast(m){ log.toast=m; } function autosave(){}
-    async function saveToSupabase(r){ log.saves++; log.salvati.push(JSON.parse(JSON.stringify(r))); return opts.saveFails ? false : true; }
+    async function saveToSupabase(r){ log.saves++; log.salvati.push(JSON.parse(JSON.stringify(r))); if(!opts.tutteAccettate(r)){ log.rifiutiDb=(log.rifiutiDb||0)+1; return false; } return opts.saveFails ? false : true; }
     const _statoSalvataggio={}; const _consultoNonSalvato={};
     function statoSalvataggio(id){ return _statoSalvataggio[id]||(_statoSalvataggio[id]={modifiche:0,salvate:0,errore:false,inCorso:null,prossimo:null}); }
     ${CLIENT_M1}
-    return { S, runM1, applicaRivalutazioniConsulto };`)(fetch, log, KhubBaseline, KhubReconciliation, opts, { error() {}, warn() {}, log() {} });
+    return { S, runM1, applicaRivalutazioniConsulto, collegamentiConsultoCoerenti };`)(fetch, log, KhubBaseline, KhubReconciliation, Object.assign({ tutteAccettate }, opts), { error() {}, warn() {}, log() {} });
   api.S.recipes = [recipe];
   return { api, log, lab: () => api.S.recipes[0].labVersions[0] };
 }
@@ -117,7 +130,9 @@ function makeClientCoda(recipe, replies, esiti, opts = {}) {
     if (log.cancello) await log.cancello.promise;
     const esito = esiti.length ? esiti.shift() : 'ok';
     if (esito === 'rifiutato') return false;
-    db.testo = v.m1ReadingText || null; db.note = v.note; db.steps = clone(v.steps);
+    db.testo = v.m1ReadingText || null; db.note = v.note; db.steps = clone(v.steps); // varianti: scritte prima delle osservazioni
+    // Osservazioni: una sola richiesta, tutta o niente; il vincolo del database la rifiuta intera.
+    if (!(v.l2Items || []).every(accettataDalDb)) { log.rifiutiDb = (log.rifiutiDb || 0) + 1; return false; }
     (v.l2Items || []).forEach(x => db.l2.set(x.id, clone(x))); // upsert per id
     return esito !== 'rispostaPersa';
   }
@@ -229,7 +244,7 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     assert.strictEqual(d.lab().l2Items[0].operationalState, 'unengaged', 'motivazione obbligatoria');
   });
 
-  await test('R5. aggiornata: la precedente diventa superata, la nuova e\' collegata (sourceL2ItemId), aperta, con la verifica; «cucina» non si perde nell\'aggiornamento', async () => {
+  await test('R5. aggiornata: la precedente diventa superata, la nuova e\' collegata nel contenuto (precedente / sostituitaDa, source_l2_item_id vuoto), aperta, con la verifica; «cucina» non si perde nell\'aggiornamento', async () => {
     const a = oss('l2a', 'Cottura', 'Tempo di cottura non indicato.', { content: { label: 'Cottura', text: 'Tempo di cottura non indicato.', verifica: 'ricetta' } });
     const k = oss('l2k', 'Umidita', 'Verificare l\'umidita\' al taglio.', { content: { label: 'Umidita', text: 'Verificare l\'umidita\' al taglio.', verifica: 'cucina' } });
     const c = makeClient(ricetta(['Cuocere 40 minuti.'], [a, k]), [M1('L.', [], [
@@ -241,7 +256,13 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     assert.strictEqual(items.length, 4, 'due precedenti + due nuove collegate');
     assert.strictEqual(items.find(x => x.id === 'l2a').operationalState, 'superseded');
     assert.strictEqual(items.find(x => x.id === 'l2a').content.chiusura.esito, 'aggiornata');
-    const nuovaA = items.find(x => x.sourceL2ItemId === 'l2a'), nuovaK = items.find(x => x.sourceL2ItemId === 'l2k');
+    const nuovaA = items.find(x => x.content.precedente === 'l2a'), nuovaK = items.find(x => x.content.precedente === 'l2k');
+    assert.ok(nuovaA && nuovaK, 'nuove collegate alla precedente nel contenuto');
+    assert.strictEqual(items.find(x => x.id === 'l2a').content.sostituitaDa, nuovaA.id, 'collegamento anche dalla precedente');
+    assert.strictEqual(items.find(x => x.id === 'l2k').content.sostituitaDa, nuovaK.id);
+    assert.ok(items.every(x => x.sourceL2ItemId === null), 'source_l2_item_id vuoto: riservato alle osservazioni riprese da un\'altra Ricetta');
+    assert.strictEqual(c.api.collegamentiConsultoCoerenti(items), true);
+    assert.ok(!c.log.rifiutiDb, 'il vincolo del database accetta il salvataggio');
     assert.deepStrictEqual([nuovaA.operationalState, nuovaA.decisionState, nuovaA.provenanceType, nuovaA.content.label, nuovaA.content.verifica], ['unengaged', 'none', 'm1', 'Temperatura', 'ricetta']);
     assert.strictEqual(nuovaK.content.verifica, 'cucina', 'la nuova eredita «cucina»: nessuna riclassificazione per chiuderla in seguito');
     assert.ok(nuovaA.baselineHash && nuovaA.baselineHash !== 'h0', 'valutata sulla versione attuale');
@@ -363,7 +384,7 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     assert.strictEqual(dopo.l2Items.length, 4, 'nessuna duplicazione dopo il ricaricamento');
     assert.strictEqual(new Set(dopo.l2Items.map(x => x.content.label)).size, 4, 'nessuna osservazione ripetuta');
     assert.strictEqual(dopo.l2Items.find(x => x.id === 'l2b').operationalState, 'superseded', 'l\'originale aggiornata non e\' riaperta');
-    assert.strictEqual(dopo.l2Items.filter(x => x.sourceL2ItemId === 'l2b').length, 1, 'un solo successore');
+    assert.strictEqual(dopo.l2Items.filter(x => x.content.precedente === 'l2b').length, 1, 'un solo successore');
     assert.deepStrictEqual(perId(dopo.l2Items), perId(c.lab().l2Items), 'database = pagina');
     assert.strictEqual(c.log.payloads.length, 1, 'nessuna nuova chiamata AI');
   });
@@ -396,7 +417,7 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
       M1('Secondo.', [], [{ ref: 'C1', esito: 'risolta', verifica: 'ricetta', motivo: 'corretto' }]),
     ], ['rifiutato', 'ok']);
     await c.api.runM1('rT');
-    const successore = c.lab().l2Items.find(x => x.sourceL2ItemId === 'l2a');
+    const successore = c.lab().l2Items.find(x => x.content.precedente === 'l2a');
     assert.ok(successore && c.api.consultoNonSalvato('vT'));
     await c.api.runM1('rT');
     assert.deepStrictEqual(c.log.payloads[1].rivalutare.map(x => x.label), ['A2'], 'il nuovo Consulto rivaluta il successore non ancora salvato');
@@ -445,6 +466,63 @@ const byLabel = (lab, l) => lab.l2Items.filter(x => x.content && x.content.label
     assert.match(c.log.toast, /Consulto completato/);
     assert.strictEqual(c.log.salvato, 1);
     assert.strictEqual(c.api.consultoNonSalvato('vT'), false);
+  });
+
+  await test('R19. vincolo del database riprodotto: definizione letta dalle migrazioni, stessa corrispondenza dei campi del salvataggio reale', () => {
+    for (const m of ['0001_persistent_state_layer.sql', '0002_fix_l2_constraints.sql']) {
+      const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations', m), 'utf8');
+      assert.ok(sql.includes('l2_items_handoff_iff_source_chk') && sql.includes(VINCOLO_SQL), m + ': vincolo invariato');
+    }
+    const save = extract('async function saveToSupabase(recipe)');
+    assert.ok(save.includes('provenance_type:l2.provenanceType') && save.includes('source_l2_item_id:l2.sourceL2ItemId||null'), 'corrispondenza dei campi del salvataggio');
+    const roundtrip = fs.readFileSync(path.join(ROOT, 'scripts/test-supabase-roundtrip.js'), 'utf8');
+    assert.ok(/provenance_type: 'm1', source_l2_item_id: L2_A/.test(roundtrip), 'test sul database reale (escluso dalla suite) con la stessa regola');
+    assert.strictEqual(accettataDalDb({ provenanceType: 'm1', sourceL2ItemId: null }), true);
+    assert.strictEqual(accettataDalDb({ provenanceType: 'm1', sourceL2ItemId: 'x' }), false, 'il caso del collaudo');
+    assert.strictEqual(accettataDalDb({ provenanceType: 'm2', sourceL2ItemId: 'x' }), false);
+    assert.strictEqual(accettataDalDb({ provenanceType: 'handoff', sourceL2ItemId: 'x' }), true);
+    assert.strictEqual(accettataDalDb({ provenanceType: 'handoff', sourceL2ItemId: null }), false);
+  });
+
+  await test('R20. collegamenti coerenti: nei due versi, nella stessa Ricetta, mai a se stessa; altrimenti il Consulto e\' scartato prima di cambiare la pagina', () => {
+    const c = makeClient(ricetta(['Cuocere.'], []), []);
+    const f = c.api.collegamentiConsultoCoerenti;
+    const vecchia = oss('l2a', 'A', 'T.', { operationalState: 'superseded', content: { label: 'A', text: 'T.', sostituitaDa: 'l2n' } });
+    const nuova = oss('l2n', 'A2', 'T2.', { content: { label: 'A2', text: 'T2.', precedente: 'l2a' } });
+    assert.strictEqual(f([vecchia, nuova]), true);
+    assert.strictEqual(f([nuova]), false, 'precedente non presente nella stessa Ricetta');
+    assert.strictEqual(f([vecchia]), false, 'sostituitaDa non presente nella stessa Ricetta');
+    assert.strictEqual(f([oss('l2a', 'A', 'T.', { content: { label: 'A', text: 'T.' } }), nuova]), false, 'collegamento in un solo verso');
+    assert.strictEqual(f([oss('l2s', 'S', 'T.', { content: { label: 'S', text: 'T.', precedente: 'l2s', sostituitaDa: 'l2s' } })]), false, 'riferimento a se stessa');
+    assert.strictEqual(f([Object.assign(clone(nuova), { sourceL2ItemId: 'l2a' }), vecchia]), false, 'source_l2_item_id su un\'osservazione m1');
+    assert.strictEqual(f([oss('l2x', 'X', 'T.')]), true, 'osservazioni senza collegamenti');
+    const corpo = extract('async function runM1(recipeId)');
+    assert.ok(corpo.indexOf('collegamentiConsultoCoerenti(') !== -1 && corpo.indexOf('collegamentiConsultoCoerenti(') < corpo.indexOf('upLab(recipeId,lab=>({...lab,l2Items:l2Risultato'), 'controllo prima di cambiare la pagina');
+    assert.ok(/throw new Error\('Collegamenti delle osservazioni non coerenti'\)/.test(corpo));
+  });
+
+  await test('R21. scenario del collaudo (aggiornata, superata, «cucina» aperta): salvato al primo invio dal database che applica il vincolo; dopo il ricaricamento collegamenti nei due versi', async () => {
+    const l2 = [oss('l2van', 'Vaniglia', 'Quantita\' di vaniglia non indicata.', { content: { label: 'Vaniglia', text: 'Quantita\' di vaniglia non indicata.', verifica: 'ricetta' } }),
+      oss('l2fred', 'Raffreddamento', 'Raffreddare in congelatore.', { content: { label: 'Raffreddamento', text: 'Raffreddare in congelatore.', verifica: 'cucina' } }),
+      oss('l2cuc', 'Consistenza', 'Verificare la consistenza.', { content: { label: 'Consistenza', text: 'Verificare la consistenza.', verifica: 'cucina' } })];
+    const c = makeClientCoda(ricetta(['Cuocere.'], l2), [M1('Lettura.', [], [
+      { ref: 'C1', esito: 'aggiornata', verifica: 'ricetta', motivo: 'Indicata la vaniglia, manca la forma.', label: 'Vaniglia 2', content: 'Indicare se bacca o estratto.' },
+      { ref: 'C2', esito: 'superata', verifica: 'cucina', motivo: 'Il congelatore non e\' piu\' previsto.' },
+      { ref: 'C3', esito: 'pertinente', verifica: 'cucina' }])], []);
+    await c.api.runM1('rT');
+    assert.ok(!c.log.rifiutiDb, 'nessun rifiuto del database');
+    assert.strictEqual(c.api.ricettaNonSalvata('rT'), false, 'salvato');
+    assert.strictEqual(c.log.invii.length, 1, 'al primo invio');
+    const dopo = c.ricarica().l2Items, per = id => dopo.find(x => x.id === id);
+    const nuova = dopo.find(x => x.content.precedente === 'l2van');
+    assert.ok(nuova && nuova.provenanceType === 'm1' && nuova.sourceL2ItemId === null && nuova.operationalState === 'unengaged');
+    assert.strictEqual(per('l2van').content.sostituitaDa, nuova.id);
+    assert.strictEqual(per('l2van').operationalState, 'superseded');
+    assert.strictEqual(per('l2fred').operationalState, 'superseded');
+    assert.strictEqual(per('l2fred').content.chiusura.motivo, 'Il congelatore non e\' piu\' previsto.');
+    assert.strictEqual(per('l2cuc').operationalState, 'unengaged', '«cucina» ancora aperta');
+    assert.strictEqual(dopo.length, 4);
+    assert.ok(dopo.every(accettataDalDb));
   });
 
   await test('R13. pannello del Consulto: «Da verificare in cucina» e motivo delle chiuse, sempre come testo', () => {

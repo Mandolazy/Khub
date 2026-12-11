@@ -307,10 +307,12 @@ test('FIX 1: runM1() salva m1ReadingText NELLA STESSA upLab/save degli L2 (mai u
   const fnBody = html.slice(html.indexOf('async function runM1'), html.indexOf('async function runPrimoConsulto'));
   assert.match(
     fnBody,
-    // 3b: le osservazioni rivalutate, i successori e le nuove nella STESSA upLab del testo.
-    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:\[\.\.\.rivalutazione\.items,\.\.\.rivalutazione\.successori,\.\.\.newL2\],m1ReadingText:userText\}\)\);/,
+    // 3b: le osservazioni rivalutate, i successori e le nuove nella STESSA upLab del testo
+    // (elenco preparato in l2Risultato per controllarne i collegamenti prima della scrittura).
+    /upLab\(recipeId,lab=>\(\{\.\.\.lab,l2Items:l2Risultato,m1ReadingText:userText\}\)\);/,
     'l2Items e m1ReadingText devono essere scritti nella stessa chiamata upLab, prima della save'
   );
+  assert.match(fnBody, /const l2Risultato=\[\.\.\.rivalutazione\.items,\.\.\.rivalutazione\.successori,\.\.\.newL2\];/);
   const saveCalls = (fnBody.match(/saveToSupabase\(/g) || []).length;
   assert.strictEqual(saveCalls, 1, 'atteso un solo saveToSupabase() in runM1, trovati ' + saveCalls);
 });

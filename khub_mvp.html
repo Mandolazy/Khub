@@ -9077,6 +9077,28 @@ function osservazioneDaRivalutare(x){
 function verificaOsservazione(x){
   return verificaValida(x&&x.content&&x.content.verifica);
 }
+// Collegamenti storici del Consulto («aggiornata»), nelle osservazioni di UNA
+// Ricetta: ogni «precedente» indica un'osservazione della stessa Ricetta che
+// indica a sua volta questa come «sostituitaDa», e viceversa; nessun
+// riferimento a se stessa; source_l2_item_id solo per la provenienza
+// 'handoff' (stessa regola del vincolo del database).
+function collegamentiConsultoCoerenti(l2Items){
+  const byId={};(l2Items||[]).forEach(x=>{if(x&&x.id)byId[x.id]=x;});
+  return (l2Items||[]).every(x=>{
+    if(!x)return false;
+    if((x.provenanceType==='handoff')!==(x.sourceL2ItemId!=null))return false;
+    const c=x.content||{};
+    if(c.precedente!=null){
+      const p=byId[c.precedente];
+      if(c.precedente===x.id||!p||!p.content||p.content.sostituitaDa!==x.id)return false;
+    }
+    if(c.sostituitaDa!=null){
+      const n=byId[c.sostituitaDa];
+      if(c.sostituitaDa===x.id||!n||!n.content||n.content.precedente!==x.id)return false;
+    }
+    return true;
+  });
+}
 // Impronta della Ricetta per il Consulto: se cambia mentre si attende la
 // risposta, il risultato viene scartato (le rivalutazioni valgono solo per la
 // versione inviata). Ingredienti, passaggi, porzioni e note (baseline), piu'
@@ -9139,12 +9161,18 @@ function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuo
     if(esito==='aggiornata'){
       const label=testo(rv.label,120),text=testo(rv.content,2000);
       if(!text)return ignora('aggiornamento senza testo');
+      // Collegamento storico nel CONTENUTO, nei due versi (precedente /
+      // sostituitaDa). source_l2_item_id resta vuoto: nel database e' riservato
+      // alle osservazioni riprese da un'altra Ricetta (provenienza 'handoff',
+      // vincolo l2_items_handoff_iff_source_chk).
+      const idNuovo=nuovoId();
       successoriPerId[id]={
-        id:nuovoId(),operationalState:'unengaged',decisionState:'none',
-        content:Object.assign({label:label||text.slice(0,60),text},verifica?{verifica}:{}),
-        evidence:null,provenanceType:'m1',sourceL2ItemId:id,
+        id:idNuovo,operationalState:'unengaged',decisionState:'none',
+        content:Object.assign({label:label||text.slice(0,60),text},verifica?{verifica}:{},{precedente:id}),
+        evidence:null,provenanceType:'m1',sourceL2ItemId:null,
         baselineHash:baseline.baseline_hash,baselineContext:baseline.baseline_context,
       };
+      contenuto.sostituitaDa=idNuovo;
     }
     updates.push({id,operational_state:esito==='risolta'?'resolved':'superseded',content:Object.assign(contenuto,{chiusura})});
   });
@@ -9257,7 +9285,10 @@ async function runM1(recipeId){
     // P2: le osservazioni precedenti restano tutte, con stato e decisioni
     // invariati; il testo è quello dell'ultimo Consulto (sovrascritto).
     // 3b: osservazioni rivalutate (stesse posizioni), poi successori e nuove.
-    upLab(recipeId,lab=>({...lab,l2Items:[...rivalutazione.items,...rivalutazione.successori,...newL2],m1ReadingText:userText}));
+    // Collegamenti incoerenti = risultato non affidabile: nulla cambia.
+    const l2Risultato=[...rivalutazione.items,...rivalutazione.successori,...newL2];
+    if(!collegamentiConsultoCoerenti(l2Risultato.filter(x=>x.provenanceType==='m1')))throw new Error('Collegamenti delle osservazioni non coerenti');
+    upLab(recipeId,lab=>({...lab,l2Items:l2Risultato,m1ReadingText:userText}));
     const fresh=R(recipeId);
     delete _consultoNonSalvato[variantId];
     const ok=await saveToSupabase(fresh);

@@ -426,7 +426,7 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'resaRicettaTesto', 'resaRiferimentoRicetta', 'riferimentoSessioneLabel', 'risolviTargetProduzione', 'statoTargetIniziale', 'unitaTargetResa',
     /* 3a */ 'aggiornaIndicatoreSalvataggio', 'avviaSalvataggio', 'ciSonoModificheNonSalvate', 'programmaSalvataggio', 'renderDaRimandare',
     'ricettaNonSalvata', 'rilasciaPressione', 'riprovaSalvataggi', 'salvaInCoda', 'salvaSubitoInSospeso', 'statoSalvataggio',
-    /* 3b */ 'aggiornaConsultiSalvati', 'applicaRivalutazioniConsulto', 'consultoNonSalvato', 'improntaConsulto', 'osservazioneDaRivalutare', 'verificaOsservazione', 'verificaValida'].sort());
+    /* 3b */ 'aggiornaConsultiSalvati', 'applicaRivalutazioniConsulto', 'collegamentiConsultoCoerenti', 'consultoNonSalvato', 'improntaConsulto', 'osservazioneDaRivalutare', 'verificaOsservazione', 'verificaValida'].sort());
 });
 
 test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; il salvataggio delle L3 non lo invia', () => {

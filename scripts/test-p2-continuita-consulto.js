@@ -107,7 +107,7 @@ function makeM2Client(fake, opts = {}) {
 }
 
 // ── Client reale Consulto (M1) ────────────────────────────
-const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', /* 3b: impronta della Ricetta e stato del salvataggio (3a) */ 'function improntaConsulto(recipe,v)', 'function statoSalvataggio(id)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
+const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', /* 3b: impronta della Ricetta e stato del salvataggio (3a) */ 'function improntaConsulto(recipe,v)', 'function collegamentiConsultoCoerenti(l2Items)', 'function statoSalvataggio(id)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
   'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
 const M1 = (testo, obs) => testo + '\n===M1_OBSERVATIONS===\n' + JSON.stringify({ observations: obs });
 function makeM1Client(recipe, replies, opts = {}) {
