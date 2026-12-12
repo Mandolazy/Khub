@@ -79,7 +79,7 @@ const CLIENT_M2 = ['function R(id)', 'function curLab(recipe)', 'function uid()'
   'function costruisciPayloadM2(recipeId, message, classification)', 'async function runM2(recipeId, message)',
   'async function inviaMichelinAI(recipeId)', 'function m2TurnsEntry(variantId)', 'function sortM2Turns(turns)',
   'function recordM2Turn(variantId,question,response)', 'async function persistM2Turn(variantId,turnId)',
-  'async function loadM2Turns(variantId,force)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
+  'async function loadM2Turns(variantId,force)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto', 'm2');
 const M2_OK = (prosa, upd) => prosa + '\n===M2_UPDATE===\n' + JSON.stringify(Object.assign({ l2_updates: [], l2_new: [], l3_candidates: [], intention_change: null, criteria_change: null }, upd || {}));
 const DECISIONE = { id: 'l2conf', operationalState: 'open', decisionState: 'confirmed', provenanceType: 'm2', content: { label: 'Pepe', text: 'Pepe tostato a parte: decisione dello chef.' }, evidence: 'chef', baselineHash: null, baselineContext: null };
 function ricetta(id, vid, name, l2) {
@@ -108,7 +108,7 @@ function makeM2Client(fake, opts = {}) {
 
 // ── Client reale Consulto (M1) ────────────────────────────
 const CLIENT_M1 = ['function R(id)', 'function curLab(recipe)', 'function upRec(id,fn)', 'function upLab(id,fn)', 'function uid()', /* 3b: rivalutazione usata da runM1 */ 'function verificaValida(v)', 'function osservazioneDaRivalutare(x)', 'function verificaOsservazione(x)', /* 3b: impronta della Ricetta e stato del salvataggio (3a) */ 'function improntaConsulto(recipe,v)', 'function collegamentiConsultoCoerenti(l2Items)', 'function statoSalvataggio(id)', 'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)', 'function hasM1(v)', 'function hasConsulto(v)',
-  'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
+  'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto', 'm2');
 const M1 = (testo, obs) => testo + '\n===M1_OBSERVATIONS===\n' + JSON.stringify({ observations: obs });
 function makeM1Client(recipe, replies, opts = {}) {
   const log = { payloads: [], saves: 0 };
@@ -144,7 +144,8 @@ function ricettaConsulto() {
     assert.deepStrictEqual(p.history, []);
     assert.strictEqual(p.message, 'Come evito i grumi?');
     assert.ok(p.l2.some(x => x.id === 'l2conf' && x.decisionState === 'confirmed'));
-    assert.deepStrictEqual(p.intention.current, { text: 'cremosa' }); assert.deepStrictEqual(p.criteria.current, { text: 'niente grumi' });
+    // 4a: intenzione e criteri nel formato precedente arrivano come voci attive leggibili.
+    assert.deepStrictEqual(p.dichiarazioni.intenzioni.map(x => x.testo), ['cremosa']); assert.deepStrictEqual(p.dichiarazioni.criteri.map(x => x.testo), ['niente grumi']);
     assert.strictEqual(p.l3.length, 1);
     assert.strictEqual(p.variant.ingredients[0].name, 'Pecorino');
     const req = await aiRequest(p);

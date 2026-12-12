@@ -172,7 +172,7 @@ const SRC = [
 ].map(extractFunction).concat([
   html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
   html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0], html.match(/var LAB_TARGET_PORTIONS_MAX=\d+;/)[0],
-]).join('\n');
+]).join('\n') + require('./_khub-4a-helpers').codice4a(html); // 4a: duplicaVersioneLAB copia intenzioni e criteri attivi
 function makeClient(fetchImpl) {
   const log = { autosaves: [], toasts: [] };
   const dom = { 'new-ing-qty': { value: '' }, 'new-ing-unit': { value: 'g' }, 'new-ing-name': { value: '' } };

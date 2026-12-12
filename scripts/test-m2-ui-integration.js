@@ -56,8 +56,9 @@ const srcRenderPending = extractFunction('function renderMichelinAIPendingAction
 const srcInvia = extractFunction('async function inviaMichelinAI(recipeId)');
 const srcConfermaEsistente = extractFunction('async function confermaEsistenteM2(recipeId,l2Id)');
 const srcConfermaNuovo = extractFunction('async function confermaNuovoM2(recipeId,tempId)');
-const srcAdottaIntention = extractFunction('async function adottaIntentionM2(recipeId)');
-const srcAdottaCriteria = extractFunction('async function adottaCriteriaM2(recipeId)');
+// 4a: adottaIntentionM2/adottaCriteriaM2 rimosse; le proposte di intenzioni
+// e criteri si confermano con confermaPropostaDichiarazioneM2 (test 4a).
+const src4a = require('./_khub-4a-helpers').codice4a(html);
 const srcRiprova = extractFunction('async function riprovaSalvataggioM2(recipeId)');
 
 function makeS(recipes) {
@@ -95,10 +96,11 @@ function makeInvia(S, opts) {
   const applyCalls = [];
   const recordCalls = [];
   const loadCalls = [];
+  const acquisizioni = [];
   const runM2Impl = opts.runM2 || (async () => {});
   const applyImpl = opts.apply || (async () => ({ ok: true }));
   const factory = new Function(
-    'S', 'document', 'runM2', 'applyM2Persistence', 'render', 'recordM2Turn', 'loadM2Turns',
+    'S', 'document', 'runM2', 'applyM2Persistence', 'render', 'recordM2Turn', 'loadM2Turns', 'acquisisciDichiarazioniM2', 'dichiarazioniNonSalvate', 'toast',
     srcR + '\n' + srcCurLab + '\n' + srcInvia + '\nreturn inviaMichelinAI;'
   );
   const inviaMichelinAI = factory(
@@ -108,9 +110,13 @@ function makeInvia(S, opts) {
     () => renderLog.push(1),
     (variantId, question, response) => { recordCalls.push({ variantId, question, response }); },
     // P2: prima del turno la cronologia della Ricetta viene caricata (stub: nessuna rete).
-    async (variantId) => { loadCalls.push(variantId); if (S.m2TurnsByVariant) S.m2TurnsByVariant[variantId] = S.m2TurnsByVariant[variantId] || { status: 'loaded', turns: [] }; }
+    async (variantId) => { loadCalls.push(variantId); if (S.m2TurnsByVariant) S.m2TurnsByVariant[variantId] = S.m2TurnsByVariant[variantId] || { status: 'loaded', turns: [] }; },
+    // 4a: acquisizione delle dichiarazioni (testata a parte): qui solo l'ordine rispetto al salvataggio.
+    (recipeId) => { acquisizioni.push({ recipeId, applyGiaChiamata: applyCalls.length }); return null; },
+    () => false,
+    () => {}
   );
-  return { inviaMichelinAI, runM2Calls, applyCalls, recordCalls, renderLog, loadCalls };
+  return { inviaMichelinAI, runM2Calls, applyCalls, recordCalls, renderLog, loadCalls, acquisizioni };
 }
 
 function makeAzioneChef(srcFn, fnName, S, applyImpl) {
@@ -130,7 +136,7 @@ function makeAzioneChef(srcFn, fnName, S, applyImpl) {
 function makeRenderPending() {
   const factory = new Function(
     'S',
-    srcEscAttr + '\n' + srcRenderContenuto + '\n' + srcRenderPending + '\nreturn renderMichelinAIPendingActions;'
+    srcEscAttr + '\n' + src4a + '\n' + srcRenderContenuto + '\n' + srcRenderPending + '\nreturn renderMichelinAIPendingActions;'
   );
   return factory;
 }
@@ -265,36 +271,35 @@ async function run() {
   });
 
   console.log('');
-  console.log('10-11. intention / criteria');
+  console.log('10-11. intention / criteria (4a: proposte da confermare, niente piu\' «Adotta»)');
 
-  await test('10: intentionChange pending mostra "Adotta intenzione" -> adoptIntention:true', async () => {
+  await test('10: 4a — proposta di intenzione in sospeso: domanda leggibile, «Sì»/«No» con parametri solo in attributi data-*', async () => {
     const factory = makeRenderPending();
     const S = {};
     const renderMichelinAIPendingActions = factory(S);
     const v = { id: 'v1', l2Items: [] };
-    S.m2Result = { v1: { l2Updates: { rejected: [] }, l2New: [], intentionChange: { text: 'nuova intenzione' }, criteriaChange: null } };
+    S.m2Result = { v1: { l2Updates: { rejected: [] }, l2New: [], dichiarazioniProposte: [{ azione: 'aggiungi', tipo: 'intenzione', id: null, testo: 'Servire in coppa <img src=x onerror=alert(1)>', citazione: '', origine: 'proposta', tempId: "dp_1'x", riferimentoIl: null }] } };
     const outHtml = renderMichelinAIPendingActions('r1', v);
-    assert.match(outHtml, /Adotta intenzione/);
-    assert.match(outHtml, /adottaIntentionM2\('r1'\)/);
-
-    const { fn, applyCalls } = makeAzioneChef(srcAdottaIntention, 'adottaIntentionM2');
-    await fn('r1');
-    assert.deepStrictEqual(applyCalls[0], { recipeId: 'r1', options: { adoptIntention: true } });
+    assert.match(outHtml, /Registrare come intenzione: «Servire in coppa &lt;img src=x onerror=alert\(1\)&gt;»\?/);
+    assert.doesNotMatch(outHtml, /<img/);
+    assert.match(outHtml, /data-p="dp_1&#39;x"/);
+    assert.match(outHtml, /onclick="confermaPropostaDichiarazioneM2\(this\.dataset\.r,this\.dataset\.p\)"/);
+    assert.match(outHtml, /onclick="ignoraPropostaDichiarazioneM2\(this\.dataset\.r,this\.dataset\.p\)"/);
+    assert.doesNotMatch(outHtml, /Adotta/);
   });
 
-  await test('11: criteriaChange pending mostra "Adotta criterio" -> adoptCriteria:true', async () => {
+  await test('11: 4a — proposta di modifica/revoca: mostrata solo se la voce e\' ancora attiva, con il suo testo reale', async () => {
     const factory = makeRenderPending();
     const S = {};
     const renderMichelinAIPendingActions = factory(S);
-    const v = { id: 'v1', l2Items: [] };
-    S.m2Result = { v1: { l2Updates: { rejected: [] }, l2New: [], intentionChange: null, criteriaChange: { list: ['x'] } } };
+    const v = { id: 'v1', l2Items: [], criteriaCurrent: { formato: 'khub-4a', voci: [{ id: 'dc_a', testo: 'Senza grumi', origine: 'chef' }], revocate: [{ id: 'dc_b', revocata_il: null }], aggiornata_il: null } };
+    S.m2Result = { v1: { l2Updates: { rejected: [] }, l2New: [], dichiarazioniProposte: [
+      { azione: 'revoca', tipo: 'criterio', id: 'dc_a', testo: '', tempId: 'dp_a', riferimentoIl: null },
+      { azione: 'modifica', tipo: 'criterio', id: 'dc_b', testo: 'Revocata: mai riproposta', tempId: 'dp_b', riferimentoIl: null },
+    ] } };
     const outHtml = renderMichelinAIPendingActions('r1', v);
-    assert.match(outHtml, /Adotta criterio/);
-    assert.match(outHtml, /adottaCriteriaM2\('r1'\)/);
-
-    const { fn, applyCalls } = makeAzioneChef(srcAdottaCriteria, 'adottaCriteriaM2');
-    await fn('r1');
-    assert.deepStrictEqual(applyCalls[0], { recipeId: 'r1', options: { adoptCriteria: true } });
+    assert.match(outHtml, /Togliere il criterio «Senza grumi»\?/);
+    assert.doesNotMatch(outHtml, /Revocata: mai riproposta/);
   });
 
   console.log('');
@@ -305,7 +310,7 @@ async function run() {
     assert.doesNotMatch(block, /[Cc]onferma tutto|[Aa]pplica tutt[oi]/);
     assert.doesNotMatch(html, /onclick="[^"]*applyM2Persistence/);
     const occurrences = (html.match(/applyM2Persistence\(/g) || []).length;
-    assert.strictEqual(occurrences, 7, 'definizione + inviaMichelinAI (auto-apply) + 4 azioni chef granulari + riprovaSalvataggioM2 (retry), nessun\'altra chiamata');
+    assert.strictEqual(occurrences, 5, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari + riprovaSalvataggioM2 (retry), nessun\'altra chiamata (4a: adottaIntentionM2/adottaCriteriaM2 rimosse)');
   });
 
   await test('13: zero UI L3 — nessun riferimento a l3Candidates/evidence/consolidamento nel pannello o nelle azioni pending', () => {

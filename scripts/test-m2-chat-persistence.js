@@ -131,7 +131,7 @@ const CLIENT_SRC = [
   'function getStructuredSteps(legacySteps,stepsV2)', 'function creaBozzaDaSorgente(recipeId,attiva)',
   // LAB FIX 2B I4: resa dichiarata (caricamento, salvataggio, copie)
   'function targetFromDb(value)', 'function targetForDb(value)', 'function declaredYieldFromRow(row)', 'function copyDeclaredYield(src)', 'function declaredYieldPayload(v)', 'function duplicaVersioneLAB(recipeId)', 'function rendiAttiva(recipeId)', 'function retireVariant(recipeId,variantId)',
-].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
+].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto', 'm2');
 
 const M2_OK = (prosa) => prosa + '\n===M2_UPDATE===\n{"l2_updates":[],"l2_new":[],"l3_candidates":[],"intention_change":null,"criteria_change":null}';
 
@@ -431,7 +431,7 @@ function makeClient(handler, opts = {}) {
     assert.strictEqual(secondo.history[0].question, 'DOMANDA-UNO-UNICA');
     assert.match(secondo.history[0].response, /Risposta di MichelinAI/);
     assert.strictEqual(secondo.message, 'DOMANDA-DUE', 'la domanda attuale resta il messaggio del turno');
-    assert.deepStrictEqual(Object.keys(secondo).sort(), ['criteria', 'history', 'intention', 'l2', 'l3', 'message', 'mode', 'recipe', 'variant']);
+    assert.deepStrictEqual(Object.keys(secondo).sort(), ['dichiarazioni', 'history', 'l2', 'l3', 'message', 'mode', 'recipe', 'variant'] /* 4a: intention/criteria sostituiti da dichiarazioni (solo voci attive) */);
     assert.deepStrictEqual(Object.keys(secondo.history[0]).sort(), ['question', 'response'], 'solo domanda e risposta: nessun id o metadato del turno');
     assert.doesNotMatch(JSON.stringify(secondo), /m2t/, 'nessun id di turno inviato');
     assert.match(extractFunction('function costruisciPayloadM2(recipeId, message, classification)'), /S\.m2TurnsByVariant\[v\.id\]/, 'solo la cronologia della Ricetta corrente');

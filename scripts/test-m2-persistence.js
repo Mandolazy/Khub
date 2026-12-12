@@ -126,13 +126,18 @@ function buildM2Result(v, opts) {
     classification: KhubReconciliation.classifyBaseline(v.l2Items || [], baseline.baseline_hash),
     l2Updates: l2UpdatesResult,
     l2New: l2New,
-    intentionChange: opts.intentionChange !== undefined ? opts.intentionChange : null,
-    criteriaChange: opts.criteriaChange !== undefined ? opts.criteriaChange : null,
+    // 4a: intention_change/criteria_change sostituiti: le operazioni grezze
+    // ("dichiarazioni") sono consumate prima dell'apply, le proposte restano
+    // in dichiarazioniProposte finche' lo chef non le conferma o le ignora.
+    dichiarazioni: [],
+    dichiarazioniProposte: opts.dichiarazioniProposte || [],
     l3Candidates: l3Candidates,
   };
 }
 
 function curV(recipe) { return recipe.labVersions[recipe.currentLabIdx || 0]; }
+function proposta(testo, tipo) { return { azione: 'aggiungi', tipo: tipo || 'intenzione', id: null, testo, citazione: '', origine: 'proposta', tempId: 'dp_' + testo.length, riferimentoIl: null }; }
+const DICH_4A = { formato: 'khub-4a', voci: [{ id: 'dc_1', testo: 'Crema da servire in coppette', citazione: 'coppette', origine: 'chef', acquisita_il: '2026-12-01T10:00:00.000Z', modificata_il: '2026-12-01T10:00:00.000Z' }], revocate: [], aggiornata_il: '2026-12-01T10:00:00.000Z' };
 function findL2(recipe, id) { return curV(recipe).l2Items.find(x => x.id === id); }
 
 async function run() {
@@ -252,62 +257,70 @@ async function run() {
   });
 
   console.log('');
-  console.log('I-L. intention / criteria');
+  console.log('I-L. intention / criteria (4a: mai modificati da applyM2Persistence)');
 
-  await test('I: intention proposta non adottata se flag false', async () => {
+  await test('I: 4a — applyM2Persistence non modifica mai intenzioni e criteri, nemmeno con le opzioni del contratto precedente (adoptIntention/adoptCriteria)', async () => {
     const recipe = withRealBaseline(makeRecipe([]));
+    curV(recipe).intentionCurrent = DICH_4A;
     const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { intentionChange: { text: 'nuova intenzione' } });
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { dichiarazioniProposte: [proposta('Servire tiepida')] });
+    S.m2Result['v1'].intentionChange = { text: 'oggetto del contratto precedente' };
     const apply = makeApply(S, makeSave(true));
-    const res = await apply('r1', {}); // adoptIntention assente = false
-    assert.strictEqual(res.intentionAdopted, false);
+    const res = await apply('r1', { adoptIntention: true, adoptCriteria: true });
+    assert.strictEqual(res.ok, true);
+    assert.ok(!('intentionAdopted' in res) && !('criteriaAdopted' in res));
+    assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, DICH_4A);
     assert.strictEqual(curV(S.recipes[0]).intentionInitial, null);
-    assert.strictEqual(curV(S.recipes[0]).intentionCurrent, null);
+    assert.strictEqual(curV(S.recipes[0]).criteriaCurrent, null);
+    assert.strictEqual(curV(S.recipes[0]).criteriaInitial, null);
   });
 
-  await test('J: first intention adoption imposta initial+current', async () => {
+  await test('J: 4a — proposte di intenzione/criterio in sospeso tengono aperto il turno, intatte', async () => {
     const recipe = withRealBaseline(makeRecipe([]));
     const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { intentionChange: { text: 'prima intenzione' } });
+    const p1 = proposta('Servire tiepida'), p2 = proposta('Senza grumi', 'criterio');
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { dichiarazioniProposte: [p1, p2] });
     const apply = makeApply(S, makeSave(true));
-    const res = await apply('r1', { adoptIntention: true });
-    assert.strictEqual(res.intentionAdopted, true);
-    assert.deepStrictEqual(curV(S.recipes[0]).intentionInitial, { text: 'prima intenzione' });
-    assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, { text: 'prima intenzione' });
+    const res = await apply('r1', {});
+    assert.strictEqual(res.ok, true);
+    assert.ok(S.m2Result['v1'], 'turno aperto: proposte in attesa di un gesto dello chef');
+    assert.deepStrictEqual(S.m2Result['v1'].dichiarazioniProposte, [p1, p2]);
+    assert.strictEqual(curV(S.recipes[0]).intentionCurrent, null, 'mai applicate da qui');
   });
 
-  await test('K: successive intention adoption cambia solo current', async () => {
-    const recipe = withRealBaseline(makeRecipe([]));
-    curV(recipe).intentionInitial = { text: 'iniziale' };
-    curV(recipe).intentionCurrent = { text: 'iniziale' };
+  await test('K: 4a — salvataggio non riuscito: le osservazioni tornano come prima, l\'intenzione cambiata dallo chef durante il salvataggio resta', async () => {
+    const recipe = withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]));
     const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { intentionChange: { text: 'evoluta' } });
-    const apply = makeApply(S, makeSave(true));
-    const res = await apply('r1', { adoptIntention: true });
-    assert.strictEqual(res.intentionAdopted, true);
-    assert.deepStrictEqual(curV(S.recipes[0]).intentionInitial, { text: 'iniziale' }, 'initial immutabile');
-    assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, { text: 'evoluta' });
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
+    const scelta = JSON.parse(JSON.stringify(DICH_4A)); scelta.voci[0].testo = 'Crema da servire in bicchiere'; scelta.voci[0].modificata_il = '2026-12-02T10:00:00.000Z';
+    const save = async () => {
+      // lo chef modifica l'intenzione mentre il salvataggio e' in corso
+      S.recipes = S.recipes.map(r => Object.assign({}, r, { labVersions: r.labVersions.map(lv => Object.assign({}, lv, { intentionCurrent: scelta, intentionInitial: DICH_4A })) }));
+      return false;
+    };
+    const apply = makeApply(S, save);
+    const res = await apply('r1', {});
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(findL2(S.recipes[0], 'l2_open').operationalState, 'open', 'osservazione ripristinata');
+    assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, scelta, 'vince l\'ultima scelta dello chef');
+    assert.deepStrictEqual(curV(S.recipes[0]).intentionInitial, DICH_4A);
   });
 
-  await test('L: criteria — stessa regola (first sets both, successive changes only current)', async () => {
-    const recipeFirst = withRealBaseline(makeRecipe([]));
-    const S1 = makeS([recipeFirst]);
-    S1.m2Result['v1'] = buildM2Result(curV(recipeFirst), { criteriaChange: { list: ['cremosita'] } });
-    const apply1 = makeApply(S1, makeSave(true));
-    const res1 = await apply1('r1', { adoptCriteria: true });
-    assert.strictEqual(res1.criteriaAdopted, true);
-    assert.deepStrictEqual(curV(S1.recipes[0]).criteriaInitial, { list: ['cremosita'] });
-    assert.deepStrictEqual(curV(S1.recipes[0]).criteriaCurrent, { list: ['cremosita'] });
-
-    const recipeNext = withRealBaseline(makeRecipe([]));
-    curV(recipeNext).criteriaInitial = { list: ['cremosita'] };
-    curV(recipeNext).criteriaCurrent = { list: ['cremosita'] };
-    const S2 = makeS([recipeNext]);
-    S2.m2Result['v1'] = buildM2Result(curV(recipeNext), { criteriaChange: { list: ['cremosita', 'niente grumi'] } });
-    const apply2 = makeApply(S2, makeSave(true));
-    const res2 = await apply2('r1', { adoptCriteria: true });
-    assert.deepStrictEqual(curV(S2.recipes[0]).criteriaInitial, { list: ['cremosita'] }, 'initial immutabile');
-    assert.deepStrictEqual(curV(S2.recipes[0]).criteriaCurrent, { list: ['cremosita', 'niente grumi'] });
+  await test('L: 4a — stessa regola per i criteri; senza modifiche durante il salvataggio il ripristino resta identico al precedente', async () => {
+    const recipe = withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]));
+    curV(recipe).criteriaCurrent = DICH_4A;
+    const originale = JSON.parse(JSON.stringify(recipe));
+    const S = makeS([recipe]);
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
+    const apply = makeApply(S, makeSave(false));
+    const res = await apply('r1', {});
+    assert.strictEqual(res.ok, false);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), originale);
+    const S2 = makeS([withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]))]);
+    S2.m2Result['v1'] = buildM2Result(curV(S2.recipes[0]), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
+    const apply2 = makeApply(S2, async () => { S2.recipes = S2.recipes.map(r => Object.assign({}, r, { labVersions: r.labVersions.map(lv => Object.assign({}, lv, { criteriaCurrent: DICH_4A })) })); return false; });
+    await apply2('r1', {});
+    assert.deepStrictEqual(curV(S2.recipes[0]).criteriaCurrent, DICH_4A, 'criterio scelto durante il salvataggio conservato');
   });
 
   console.log('');
@@ -421,10 +434,10 @@ async function run() {
     S.m2Result['v1'] = buildM2Result(curV(recipe), {
       l2Updates: [{ id: 'l2_open', operational_state: 'affected' }],
       l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }],
-      intentionChange: { text: 'intenzione' },
+      dichiarazioniProposte: [proposta('intenzione')],
     });
     const apply = makeApply(S, makeSave(false)); // save fallisce
-    const res = await apply('r1', { adoptIntention: true });
+    const res = await apply('r1', {});
     assert.strictEqual(res.ok, false);
     assert.ok(res.error);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), originalSnapshot, 'stato locale ripristinato identico al precedente');
@@ -462,30 +475,31 @@ async function run() {
 
   await test('V (R3F): applyM2Persistence e\' collegata alla UI SOLO tramite i gesti granulari, mai direttamente da un onclick', () => {
     // R3F: la funzione e' ora richiamata da inviaMichelinAI() (auto-apply
-    // non gated), dalle 4 azioni chef granulari (confermaEsistenteM2,
-    // confermaNuovoM2, adottaIntentionM2, adottaCriteriaM2) e dal retry
-    // dedicato riprovaSalvataggioM2 (edge case save-failed) — mai un
-    // "conferma tutto" globale, mai una chiamata diretta da un onclick.
+    // non gated), dalle 2 azioni chef granulari (confermaEsistenteM2,
+    // confermaNuovoM2) e dal retry dedicato riprovaSalvataggioM2 (edge case
+    // save-failed) — mai un "conferma tutto" globale, mai una chiamata
+    // diretta da un onclick. 4a: adottaIntentionM2/adottaCriteriaM2 rimosse
+    // (intenzioni e criteri non passano piu' da applyM2Persistence).
     const occurrences = (html.match(/applyM2Persistence\(/g) || []).length;
-    assert.strictEqual(occurrences, 7, 'definizione + inviaMichelinAI (auto-apply) + 4 azioni chef granulari + riprovaSalvataggioM2 (retry)');
+    assert.strictEqual(occurrences, 5, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari + riprovaSalvataggioM2 (retry)');
     assert.doesNotMatch(html, /onclick="[^"]*applyM2Persistence/, 'mai chiamata direttamente da un onclick: sempre tramite una delle funzioni-azione dedicate');
   });
 
-  await test('W: nessuna mutazione sugli oggetti raw della proposta (intention/l2New/l3Candidate)', async () => {
+  await test('W: nessuna mutazione sugli oggetti raw della proposta (dichiarazione/l2New/l3Candidate)', async () => {
     const recipe = withRealBaseline(makeRecipe([makeL2({ id: 'l2_confirmed', decisionState: 'confirmed', evidence: { note: 'ok' } })]));
     const S = makeS([recipe]);
-    const intentionProposal = Object.freeze({ text: 'proposta' });
+    const intentionProposal = Object.freeze(proposta('proposta'));
     const newProposal = Object.freeze({ operational_state: 'open', decision_state: 'probable', content: Object.freeze({ text: 'nuova' }) });
     const l3Candidate = Object.freeze({ origin_l2_item_id: 'l2_confirmed', distilled_content: Object.freeze({ summary: 'x' }) });
     S.m2Result['v1'] = buildM2Result(curV(recipe), {
-      intentionChange: intentionProposal,
+      dichiarazioniProposte: [intentionProposal],
       l2New: [newProposal],
       l3Candidates: [l3Candidate],
     });
     const apply = makeApply(S, makeSave(true));
-    const res = await apply('r1', { adoptIntention: true, confirmNewL2Ids: ['m2new_test_0'] });
+    const res = await apply('r1', { confirmNewL2Ids: ['m2new_test_0'] });
     assert.strictEqual(res.ok, true);
-    assert.ok(Object.isFrozen(intentionProposal) && Object.keys(intentionProposal).length === 1);
+    assert.ok(Object.isFrozen(intentionProposal) && Object.keys(intentionProposal).length === 8);
     assert.ok(Object.isFrozen(newProposal) && Object.keys(newProposal).length === 3);
     assert.ok(Object.isFrozen(l3Candidate) && Object.keys(l3Candidate).length === 2);
   });
@@ -599,41 +613,39 @@ async function run() {
     assert.strictEqual(S.m2Result['v1'], undefined, 'nessuna proposta l2New residua: turno chiuso');
   });
 
-  await test('Z7: intentionChange resta pending dopo una apply automatica che non la adotta', async () => {
+  await test('Z7: 4a — le proposte di dichiarazione restano in sospeso attraverso piu\' apply automatiche, mai applicate', async () => {
     const recipe = withRealBaseline(makeRecipe([]));
     const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { intentionChange: { text: 'nuova intenzione' } });
+    const p = proposta('nuova intenzione');
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { dichiarazioniProposte: [p] });
+    const apply = makeApply(S, makeSave(true));
+    await apply('r1', {}); await apply('r1', {});
+    assert.ok(S.m2Result['v1'], 'm2Result resta: proposta ancora in sospeso');
+    assert.deepStrictEqual(S.m2Result['v1'].dichiarazioniProposte, [p]);
+    assert.strictEqual(curV(S.recipes[0]).intentionCurrent, null);
+  });
+
+  await test('Z8: 4a — senza proposte di dichiarazione (e senza altro in sospeso) il turno si chiude', async () => {
+    const recipe = withRealBaseline(makeRecipe([]));
+    const S = makeS([recipe]);
+    S.m2Result['v1'] = buildM2Result(curV(recipe), {});
+    S.m2Result['v1'].intentionChange = { text: 'contratto precedente: non tiene aperto il turno' };
     const apply = makeApply(S, makeSave(true));
     const res = await apply('r1', {});
     assert.strictEqual(res.ok, true);
-    assert.ok(S.m2Result['v1'], 'm2Result resta: intentionChange ancora pending');
-    assert.deepStrictEqual(S.m2Result['v1'].intentionChange, { text: 'nuova intenzione' });
-  });
-
-  await test('Z8: una adoption successiva consuma intentionChange e chiude il turno', async () => {
-    const recipe = withRealBaseline(makeRecipe([]));
-    const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { intentionChange: { text: 'nuova intenzione' } });
-    const apply = makeApply(S, makeSave(true));
-    await apply('r1', {});
-    const res2 = await apply('r1', { adoptIntention: true });
-    assert.strictEqual(res2.intentionAdopted, true);
-    assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, { text: 'nuova intenzione' });
-    assert.strictEqual(S.m2Result['v1'], undefined, 'intentionChange consumata, nessun altro pending: turno chiuso');
-  });
-
-  await test('Z9: criteriaChange resta pending e viene consumata simmetricamente a intention', async () => {
-    const recipe = withRealBaseline(makeRecipe([]));
-    const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { criteriaChange: { list: ['cremosita'] } });
-    const apply = makeApply(S, makeSave(true));
-    const res1 = await apply('r1', {});
-    assert.strictEqual(res1.ok, true);
-    assert.ok(S.m2Result['v1'], 'criteriaChange ancora pending');
-    const res2 = await apply('r1', { adoptCriteria: true });
-    assert.strictEqual(res2.criteriaAdopted, true);
-    assert.deepStrictEqual(curV(S.recipes[0]).criteriaCurrent, { list: ['cremosita'] });
     assert.strictEqual(S.m2Result['v1'], undefined);
+  });
+
+  await test('Z9: 4a — salvataggio non riuscito: le proposte restano identiche (nuovo tentativo possibile), nessuna applicata', async () => {
+    const recipe = withRealBaseline(makeRecipe([]));
+    const S = makeS([recipe]);
+    S.m2Result['v1'] = buildM2Result(curV(recipe), { dichiarazioniProposte: [proposta('Senza grumi', 'criterio')] });
+    const prima = JSON.parse(JSON.stringify(S.m2Result['v1']));
+    const apply = makeApply(S, makeSave(false));
+    const res = await apply('r1', {});
+    assert.strictEqual(res.ok, false);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'])), prima);
+    assert.strictEqual(curV(S.recipes[0]).criteriaCurrent, null);
   });
 
   await test('Z10: L3 da existing gia\' confirmed si consolida e viene rimosso dal result', async () => {
@@ -762,12 +774,12 @@ async function run() {
     const S = makeS([recipe]);
     S.m2Result['v1'] = buildM2Result(curV(recipe), {
       l3Candidates: [{ origin_l2_item_id: 'l2_confirmed', distilled_content: { summary: 'consolidato subito' } }],
-      intentionChange: { text: 'tenuta pending per non chiudere il turno' }, // mantiene m2Result vivo dopo il consolidamento
+      dichiarazioniProposte: [proposta('tenuta pending per non chiudere il turno')], // mantiene m2Result vivo dopo il consolidamento
     });
     const apply = makeApply(S, makeSave(true));
     const res1 = await apply('r1', {});
     assert.strictEqual(res1.l3Created.length, 1);
-    assert.ok(S.m2Result['v1'], 'intentionChange ancora pending: il turno resta aperto');
+    assert.ok(S.m2Result['v1'], 'proposta ancora pending: il turno resta aperto');
     assert.strictEqual(S.m2Result['v1'].l3Candidates.length, 0, 'il candidate consolidato non e\' piu\' in coda');
     const res2 = await apply('r1', {}); // seconda chiamata, nessuna azione su L3
     assert.deepStrictEqual(res2.l3Created, [], 'non ricreato: non e\' piu\' nella coda');
@@ -781,12 +793,12 @@ async function run() {
     const m2ResultOriginal = buildM2Result(curV(recipe), {
       l2Updates: [{ id: 'l2_probable', decision_state: 'confirmed' }],
       l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }],
-      intentionChange: { text: 'intenzione' },
+      dichiarazioniProposte: [proposta('intenzione')],
     });
     S.m2Result['v1'] = m2ResultOriginal;
     const snapshotBefore = JSON.parse(JSON.stringify(m2ResultOriginal));
     const apply = makeApply(S, makeSave(false)); // save fallisce
-    const res = await apply('r1', { confirmExistingL2Ids: ['l2_probable'], adoptIntention: true });
+    const res = await apply('r1', { confirmExistingL2Ids: ['l2_probable'] });
     assert.strictEqual(res.ok, false);
     assert.ok(S.m2Result['v1'], 'm2Result non eliminato su save failure');
     assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'])), snapshotBefore, 'm2Result identico: nessun pruning senza persistenza riuscita');

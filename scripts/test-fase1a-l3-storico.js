@@ -415,8 +415,12 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'renderSessioneOperativa', 'savePreview', 'sendQuickCalcToProduction',
     /* 3a (clic persi e salvataggio): salvataggio automatico mai scartato, «Salvato» solo dopo conferma, ridisegno
        rimandato durante il clic; saveToSupabase invariata (test-3a-clic-salvataggio.js) */
-    'autosave', 'render', 'showSaveIndicator'].sort());
-  assert.deepStrictEqual(rimosse, []);
+    'autosave', 'render', 'showSaveIndicator',
+    /* 4a (intenzioni e criteri, Consulto): acquisizione dopo MichelinAI, adozione precedente rimossa, riga in testata
+       (D3 e classica), copia nella Nuova bozza, durate dei passaggi al Consulto (test-4a-intenzioni-consulto.js) */
+    'applyM2Persistence', 'duplicaVersioneLAB', 'renderLabD3', 'runM2'].sort());
+  // 4a: «Adotta intenzione/criterio» sostituite dall'acquisizione verificata e dalle proposte da confermare.
+  assert.deepStrictEqual(rimosse, ['adottaIntentionM2', 'adottaCriteriaM2']);
   assert.deepStrictEqual(nuove, ['apriProduzioniScheda', 'azzeraFiltriStoricoConScheda', 'groupHistoryByRecipeVersion',
     /* P2: Consulto eseguito = testo o osservazioni m1 */ 'hasConsulto', 'historySchedaDiRicetta', 'historySchedaVariantIds', 'l3ConfermaTesto',
     'l3DataTesto', 'l3Html', 'l3ProvenienzaTesto', 'l3TestoValore', 'l3TrovaOrigine', 'renderConoscenzeConsolidate', 'renderHistoryPerRicetta',
@@ -426,7 +430,12 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'resaRicettaTesto', 'resaRiferimentoRicetta', 'riferimentoSessioneLabel', 'risolviTargetProduzione', 'statoTargetIniziale', 'unitaTargetResa',
     /* 3a */ 'aggiornaIndicatoreSalvataggio', 'avviaSalvataggio', 'ciSonoModificheNonSalvate', 'programmaSalvataggio', 'renderDaRimandare',
     'ricettaNonSalvata', 'rilasciaPressione', 'riprovaSalvataggi', 'salvaInCoda', 'salvaSubitoInSospeso', 'statoSalvataggio',
-    /* 3b */ 'aggiornaConsultiSalvati', 'applicaRivalutazioniConsulto', 'collegamentiConsultoCoerenti', 'consultoNonSalvato', 'improntaConsulto', 'osservazioneDaRivalutare', 'verificaOsservazione', 'verificaValida'].sort());
+    /* 3b */ 'aggiornaConsultiSalvati', 'applicaRivalutazioniConsulto', 'collegamentiConsultoCoerenti', 'consultoNonSalvato', 'improntaConsulto', 'osservazioneDaRivalutare', 'verificaOsservazione', 'verificaValida',
+    /* 4a */ 'acquisisciDichiarazioniM2', 'aggiornaDichiarazioniSalvate', 'annullaModificaDichiarazione', 'applicaDichiarazioniM2', 'apriModificaDichiarazione',
+    'campiDichiarazioni', 'ciSonoDichiarazioni', 'confermaPropostaDich', 'confermaPropostaDichiarazioneM2', 'copiaDichiarazioni', 'dichConVoci', 'dichData',
+    'dichMax', 'dichNorm', 'dichTesto', 'dichiarazioniDi', 'dichiarazioniNonSalvate', 'dichiarazioniPerAi', 'durateConsulto', 'ignoraPropostaDichiarazioneM2',
+    'leggiDichiarazioni', 'momentoCitazione', 'normalizzaOperazioneDich', 'renderDichiarazioniBozza', 'revocaDichiarazione', 'rimuoviPropostaDich',
+    'salvaModificaDichiarazione', 'sceltaDichiarazione', 'scriviDichiarazioni', 'scriviDichiarazioniBozza', 'segnaDichiarazioniDaSalvare', 'vociAttive'].sort());
 });
 
 test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; il salvataggio delle L3 non lo invia', () => {

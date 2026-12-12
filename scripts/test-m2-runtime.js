@@ -41,7 +41,7 @@ const srcR = extractFunction('function R(id)');
 const srcCurLab = extractFunction('function curLab(recipe)');
 const srcBuilder = extractFunction('function costruisciPayloadM2(recipeId, message, classification)');
 // LAB FIX 2C (C6): dipendenze di costruisciPayloadM2 (obiettivo non impostato = null nel payload).
-const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai'); // A6: resa nel contesto AI
+const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto'); // A6: resa nel contesto AI
 const srcRunM2 = extractFunction('async function runM2(recipeId, message)');
 const srcUid = extractFunction('function uid()');
 
@@ -131,7 +131,8 @@ function withRealBaseline(recipe) {
   return recipe;
 }
 
-const EMPTY_STRUCTURED = { l2_updates: [], l2_new: [], intention_change: null, criteria_change: null, l3_candidates: [] };
+// 4a: intention_change/criteria_change sostituiti da "dichiarazioni".
+const EMPTY_STRUCTURED = { l2_updates: [], l2_new: [], dichiarazioni: [], l3_candidates: [] };
 
 // Stato S minimo ma completo: replica i campi che l'app reale inizializza
 // all'avvio (m2Loading/m2LoadingKey/m2Error/m2Result) — runM2() li dà per
@@ -202,8 +203,9 @@ async function run() {
     assert.ok(result);
     assert.strictEqual(result.response, 'Ecco la mia lettura.');
     assert.deepStrictEqual(result.l2New, []);
-    assert.strictEqual(result.intentionChange, null);
-    assert.strictEqual(result.criteriaChange, null);
+    assert.deepStrictEqual(result.dichiarazioni, []);
+    assert.deepStrictEqual(result.dichiarazioniProposte, []);
+    assert.ok(!('intentionChange' in result) && !('criteriaChange' in result), '4a: nessuna adozione del contratto precedente');
   });
 
   await test('D: marker ===M2_UPDATE=== mancante -> reject (errore impostato, nessun risultato)', async () => {
@@ -386,7 +388,10 @@ async function run() {
   console.log('');
   console.log('O/P/Q. intention/criteria/L3: proposte, mai adottate/create');
 
-  await test('O: intention_change resta proposta, non modifica intentionInitial/Current sul variant reale', async () => {
+  // 4a: una risposta col contratto precedente (intention_change) non e' mai
+  // adottata ne' conservata; le nuove "dichiarazioni" non sono applicate da
+  // runM2 (solo preparate): l'acquisizione verificata avviene dopo.
+  await test('O: intention_change (contratto precedente) ignorata: non modifica intentionInitial/Current, non resta in sospeso', async () => {
     const recipe = withRealBaseline(makeRecipe());
     const S = makeS([recipe]);
     const structured = Object.assign({}, EMPTY_STRUCTURED, { intention_change: { proposed_current: { text: 'nuova intenzione' } } });
@@ -395,19 +400,22 @@ async function run() {
     await runM2('r1', 'x');
     assert.strictEqual(S.recipes[0].labVersions[0].intentionInitial, null);
     assert.strictEqual(S.recipes[0].labVersions[0].intentionCurrent, null);
-    assert.deepStrictEqual(S.m2Result['v1'].intentionChange, { proposed_current: { text: 'nuova intenzione' } });
+    assert.strictEqual(S.m2Result['v1'].intentionChange, undefined);
   });
 
-  await test('P: criteria_change resta proposta, non modifica criteriaInitial/Current sul variant reale', async () => {
+  await test('P: criteria_change (contratto precedente) ignorata; "dichiarazioni" preparate ma non applicate da runM2', async () => {
     const recipe = withRealBaseline(makeRecipe());
     const S = makeS([recipe]);
-    const structured = Object.assign({}, EMPTY_STRUCTURED, { criteria_change: { proposed_current: { list: ['x'] } } });
+    const dich = [{ azione: 'aggiungi', tipo: 'criterio', id: null, testo: 'Utilizzabile con sac a poche', citazione: 'sac a poche', origine: 'chef' }];
+    const structured = Object.assign({}, EMPTY_STRUCTURED, { criteria_change: { proposed_current: { list: ['x'] } }, dichiarazioni: dich });
     const fetchImpl = makeFetch(m2ResponseText('ok', structured));
     const { runM2 } = makeRunM2(S, fetchImpl);
-    await runM2('r1', 'x');
+    await runM2('r1', 'uso la sac a poche');
     assert.strictEqual(S.recipes[0].labVersions[0].criteriaInitial, null);
     assert.strictEqual(S.recipes[0].labVersions[0].criteriaCurrent, null);
-    assert.deepStrictEqual(S.m2Result['v1'].criteriaChange, { proposed_current: { list: ['x'] } });
+    assert.strictEqual(S.m2Result['v1'].criteriaChange, undefined);
+    assert.deepStrictEqual(S.m2Result['v1'].dichiarazioni, dich);
+    assert.strictEqual(S.m2Result['v1'].contestoDichiarazioni.messaggio, 'uso la sac a poche');
   });
 
   await test('Q: l3_candidates non crea alcun L3Item su recipe.l3Items', async () => {

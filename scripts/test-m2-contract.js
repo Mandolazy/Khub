@@ -47,8 +47,7 @@
  * {
  *   "l2_updates": [ { "id": "<id L2 esistente>", "operational_state"?, "decision_state"?, "content"?, "evidence"? } ],
  *   "l2_new": [ { "operational_state", "decision_state", "content":{"label","text"}, "evidence"? } ],  // MAI un id: lo assegna l'app
- *   "intention_change": null | { proposta },
- *   "criteria_change": null | { proposta },
+ *   "dichiarazioni": [ { "azione", "tipo", "id", "testo", "citazione", "origine" } ],  // 4a: sostituisce intention_change/criteria_change
  *   "l3_candidates": [ { "distilled_content", "origin_l2_item_id", "context_conditions", "known_limits" } ],
  * }
  * "evidence" e' opzionale in l2_updates/l2_new: va proposto SOLO quando
@@ -201,7 +200,8 @@ test('il prompt definisce il marcatore ===M2_UPDATE=== e la forma esatta del JSO
   const promptEnd = chat.indexOf('`;', promptStart);
   const prompt = chat.slice(promptStart, promptEnd);
   assert.match(prompt, /===M2_UPDATE===/);
-  ['"l2_updates"', '"l2_new"', '"intention_change"', '"criteria_change"', '"l3_candidates"'].forEach(key => {
+  // 4a: intention_change/criteria_change sostituiti da "dichiarazioni".
+  ['"l2_updates"', '"l2_new"', '"dichiarazioni"', '"l3_candidates"'].forEach(key => {
     assert.ok(prompt.includes(key), 'chiave mancante nel contratto di output M2: ' + key);
   });
 });
@@ -225,7 +225,7 @@ test('"evidence" e\' un campo opzionale sia in l2_updates sia in l2_new, con la 
   const schemaLine = prompt.slice(markerIdx, prompt.indexOf('\n\n', markerIdx));
   // presente nello schema di esempio sia per l2_updates sia per l2_new
   const l2UpdatesSchema = schemaLine.slice(schemaLine.indexOf('"l2_updates"'), schemaLine.indexOf('"l2_new"'));
-  const l2NewSchema = schemaLine.slice(schemaLine.indexOf('"l2_new"'), schemaLine.indexOf('"intention_change"'));
+  const l2NewSchema = schemaLine.slice(schemaLine.indexOf('"l2_new"'), schemaLine.indexOf('"dichiarazioni"'));
   assert.match(l2UpdatesSchema, /"evidence"/, 'evidence assente dallo schema di esempio di l2_updates');
   assert.match(l2NewSchema, /"evidence"/, 'evidence assente dallo schema di esempio di l2_new');
   // regola esplicita: mai automatico solo perche' la Bozza e' cambiata
@@ -272,7 +272,12 @@ test('gate: intention/criteria non possono essere adottati autonomamente dall\'A
   const promptStart = chat.indexOf('const M2_SYSTEM_PROMPT = `');
   const promptEnd = chat.indexOf('`;', promptStart);
   const prompt = chat.slice(promptStart, promptEnd);
-  assert.match(prompt, /Non puoi mai adottare autonomamente un cambio di intention o criteria/);
+  // 4a: si registrano solo dichiarazioni esplicite dello chef con citazione;
+  // tutto il resto e' proposta da confermare, mai presentata come registrata.
+  assert.match(prompt, /Intenzioni e criteri si registrano SOLO da dichiarazioni esplicite dello chef, con la sua citazione testuale/);
+  assert.match(prompt, /tutto il resto e' una proposta che lo chef dovra' confermare\. Non presentare mai una proposta come gia' registrata/);
+  assert.match(prompt, /l'assenza di una dichiarazione in questo turno non e' una revoca/);
+  assert.ok(!prompt.includes('"intention_change"') && !prompt.includes('"criteria_change"'), 'nessuna adozione del contratto precedente');
 });
 
 test('il prompt dichiara esplicitamente che l\'output e\' fatto di PROPOSTE, non scritture', () => {

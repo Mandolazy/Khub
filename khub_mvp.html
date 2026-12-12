@@ -898,6 +898,21 @@ body.ui-d3 .card{background:var(--d3-card);border-color:var(--d3-bordo);}
 .d3-wrap{max-width:1180px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px;}
 .d3-h1{font-size:40px;line-height:1.1;color:var(--d3-ink);font-weight:500;}
 .d3-sub{font-size:13px;color:var(--d3-ink2);}
+/* 4a: intenzioni e criteri in testata della Bozza (discreta, nascosta se vuota) */
+.dich-riga{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:6px;font-size:12.5px;line-height:1.35;color:var(--d3-ink2,#555);}
+.dich-gruppo{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;}
+.dich-etichetta{font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.75;margin-right:2px;}
+.dich-voce{display:inline-flex;align-items:center;max-width:100%;border:1px solid rgba(0,0,0,.12);border-radius:999px;padding:0 2px 0 8px;background:rgba(255,255,255,.55);}
+.dich-testo{background:none;border:0;padding:3px 2px;font:inherit;color:inherit;cursor:text;text-align:left;overflow-wrap:anywhere;}
+.dich-togli{background:none;border:0;font-size:15px;line-height:1;color:inherit;opacity:.6;cursor:pointer;min-width:28px;min-height:28px;}
+.dich-togli:hover,.dich-togli:focus{opacity:1;}
+.dich-voce-mod{padding:2px 4px;gap:4px;flex-wrap:wrap;}
+.dich-input{font:inherit;min-width:0;width:min(260px,60vw);padding:3px 6px;border:1px solid rgba(0,0,0,.25);border-radius:6px;}
+.dich-btn{font:inherit;font-size:12px;background:none;border:1px solid rgba(0,0,0,.2);border-radius:6px;padding:3px 8px;cursor:pointer;color:inherit;min-height:28px;}
+.dich-stato{font-size:11.5px;font-style:italic;opacity:.8;}
+.dich-classico{color:rgba(255,255,255,.85);}
+.dich-classico .dich-voce{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.08);}
+.dich-classico .dich-btn{border-color:rgba(255,255,255,.4);}
 .d3-muto{color:var(--d3-grigio);}
 .d3-card{background:var(--d3-card);border:1px solid var(--d3-bordo);border-radius:12px;}
 .d3-crumb{font-size:13px;color:var(--d3-ink2);display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
@@ -1613,6 +1628,7 @@ const S = {
   // perderebbe lo stato non ancora persistito se sovrascritto da un nuovo
   // runM2.
   m2SaveFailed: {}, // { [variantId]: true }
+  dichModifica: null, // 4a: {variantId,tipo,id} della voce in modifica nella riga in testata
   mostraConfrontoOrigine: false, // Sviluppo della Scheda — confronto deterministico con la versione di partenza, mai automatico (resta: non è l'interpretazione AI, che R3F assorbe in M2)
   addIngMode: 'normal', // 'normal' | 'mattoncino' — modalità della riga "aggiungi ingrediente" nel LAB
   addIngSearchQuery: '', // testo di ricerca quando si cerca un mattoncino
@@ -2647,6 +2663,7 @@ function aggiornaIndicatoreSalvataggio(appenaSalvato){
     el.classList.remove('errore','visible');el.removeAttribute('role');el.removeAttribute('title');el.onclick=null;
   }
   if(appenaSalvato&&typeof aggiornaConsultiSalvati==='function')aggiornaConsultiSalvati(); // 3b
+  if(appenaSalvato&&typeof aggiornaDichiarazioniSalvate==='function')aggiornaDichiarazioniSalvate(); // 4a
   if(appenaSalvato&&!ciSonoModificheNonSalvate())showSaveIndicator();
 }
 function riprovaSalvataggi(){
@@ -4225,6 +4242,10 @@ function duplicaVersioneLAB(recipeId){
     originVariantId:(v.originVariantId!==undefined?v.originVariantId:null), // stessa origine della bozza da cui si continua a esplorare
   };
   Object.assign(newV,copyDeclaredYield(v)); // I4
+  // 4a: intenzioni e criteri attivi, copiati con nuovi identificativi e
+  // indipendenti dall'originale; mai le revocate, mai osservazioni o
+  // conversazioni (che restano della bozza di partenza).
+  Object.assign(newV,copiaDichiarazioni(v,uid,new Date().toISOString()));
   upRec(recipeId,function(r){
     var newVersions=[...r.labVersions,newV];
     return Object.assign({},r,{labVersions:newVersions,currentLabIdx:newVersions.length-1});
@@ -8379,6 +8400,221 @@ function validatePrimoConsultoOutput(parsed){
 // resta invariato più sotto: non è mai stato parte di questa pipeline AI.
 
 // ══════════════════════════════════════════════════════════
+// 4a — INTENZIONI E CRITERI DELLA BOZZA
+// Intenzione: cio' che lo chef vuole ottenere («Crema da servire in
+// coppette»). Criterio: un requisito sul risultato («Utilizzabile con sac
+// à poche»). Le scelte di formulazione (gia' scritte nella Ricetta) non si
+// registrano qui. Si salvano nelle colonne gia' esistenti intention_current
+// e criteria_current (jsonb, nessuna migrazione), in questa forma:
+//   {formato:'khub-4a', voci:[{id,testo,citazione,origine,acquisita_il,
+//    modificata_il}], revocate:[{id,revocata_il}], aggiornata_il}
+// - voci: SOLO le dichiarazioni attive;
+// - revocate: solo id e data, MAI il testo: una dichiarazione revocata non
+//   puo' essere riletta come attiva da nessuno, nemmeno da una versione
+//   precedente di KHUB che stampasse l'oggetto intero;
+// - modificata_il: momento dell'ultima scelta esplicita dello chef su quella
+//   voce (la frase da cui e' stata acquisita, o la modifica a mano);
+// - aggiornata_il: l'ultima scelta esplicita dello chef sul gruppo.
+// Un valore nel formato precedente (oggetto libero) resta leggibile come una
+// sola voce. intention_initial/criteria_initial non sono scritti da 4a e
+// restano come sono: conterrebbero testi poi modificati o revocati, che una
+// versione precedente di KHUB mostrerebbe a MichelinAI come «Intenzione
+// iniziale» (verificato nel test C8). La storia di ogni voce resta nelle sue
+// date (acquisita_il, modificata_il).
+// Regola di priorita': conta sempre l'ultima scelta esplicita dello chef.
+// Una risposta di MichelinAI arrivata dopo una modifica a mano, o un nuovo
+// tentativo di salvataggio, non la sovrascrivono mai (vedi
+// applicaDichiarazioniM2).
+// ══════════════════════════════════════════════════════════
+const DICH_TIPI=['intenzione','criterio'];
+const DICH_CAMPO={intenzione:'intentionCurrent',criterio:'criteriaCurrent'};
+const DICH_CAMPO_INIZIALE={intenzione:'intentionInitial',criterio:'criteriaInitial'};
+const DICH_LIMITI={testo:200,citazione:300,voci:20,operazioni:10};
+const DICH_ORIGINI=['chef','proposta','precedente'];
+function dichTesto(t,max){return typeof t==='string'?t.replace(/\s+/g,' ').trim().slice(0,max):'';}
+function dichData(x){return typeof x==='string'&&!isNaN(Date.parse(x))?new Date(x).toISOString():null;}
+// Lettura tollerante: mai un'eccezione, mai una voce senza testo.
+function leggiDichiarazioni(raw){
+  const out={voci:[],revocate:[],aggiornataIl:null};
+  if(raw==null)return out;
+  if(typeof raw==='object'&&!Array.isArray(raw)&&raw.formato==='khub-4a'){
+    const visti={};
+    (Array.isArray(raw.revocate)?raw.revocate:[]).forEach(r=>{
+      if(r&&typeof r.id==='string'&&r.id&&!visti[r.id]){visti[r.id]=1;out.revocate.push({id:r.id,revocata_il:dichData(r.revocata_il)});}
+    });
+    (Array.isArray(raw.voci)?raw.voci:[]).forEach(x=>{
+      const testo=x&&dichTesto(x.testo,DICH_LIMITI.testo);
+      if(!testo||typeof x.id!=='string'||!x.id||visti[x.id])return;
+      visti[x.id]=1;
+      out.voci.push({id:x.id,testo,citazione:dichTesto(x.citazione,DICH_LIMITI.citazione)||null,
+        origine:DICH_ORIGINI.includes(x.origine)?x.origine:'chef',
+        acquisita_il:dichData(x.acquisita_il),modificata_il:dichData(x.modificata_il)});
+    });
+    out.aggiornataIl=dichData(raw.aggiornata_il);
+    return out;
+  }
+  // Formato precedente (oggetto o testo libero): una sola voce leggibile.
+  let testo='';
+  if(typeof raw==='string')testo=raw;
+  else if(typeof raw==='object'&&!Array.isArray(raw))testo=[raw.testo,raw.text,raw.label,raw.descrizione].find(t=>typeof t==='string'&&t.trim())||'';
+  if(!testo&&Array.isArray(raw))testo=raw.filter(t=>typeof t==='string').join('; ');
+  if(!testo&&typeof raw==='object'&&raw.list&&Array.isArray(raw.list))testo=raw.list.filter(t=>typeof t==='string').join('; ');
+  if(!testo)testo=JSON.stringify(raw);
+  testo=dichTesto(testo,DICH_LIMITI.testo);
+  if(testo)out.voci.push({id:'dc_precedente',testo,citazione:null,origine:'precedente',acquisita_il:null,modificata_il:null});
+  return out;
+}
+function scriviDichiarazioni(stato){
+  return{formato:'khub-4a',
+    voci:stato.voci.map(x=>({id:x.id,testo:x.testo,citazione:x.citazione||null,origine:x.origine,acquisita_il:x.acquisita_il||null,modificata_il:x.modificata_il||null})),
+    revocate:stato.revocate.map(r=>({id:r.id,revocata_il:r.revocata_il||null})),
+    aggiornata_il:stato.aggiornataIl||null};
+}
+function dichiarazioniDi(v,tipo){return leggiDichiarazioni(v&&v[DICH_CAMPO[tipo]]);}
+function vociAttive(v,tipo){return dichiarazioniDi(v,tipo).voci;}
+function ciSonoDichiarazioni(v){return DICH_TIPI.some(t=>vociAttive(v,t).length>0);}
+// Per MichelinAI e il Consulto: solo le voci attive, mai le revocate.
+function dichiarazioniPerAi(v,conId){
+  const f=x=>conId?{id:x.id,testo:x.testo}:x.testo;
+  return{intenzioni:vociAttive(v,'intenzione').map(f),criteri:vociAttive(v,'criterio').map(f)};
+}
+// Confronto tollerante per le citazioni: maiuscole, spazi, apostrofi e
+// virgolette tipografiche, accenti.
+function dichNorm(s){
+  return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'')
+    .replace(/[‘’ʼ`´]/g,"'").replace(/[“”«»]/g,'"')
+    .toLowerCase().replace(/\s+/g,' ').trim();
+}
+function dichMax(a,b){return !a?b:!b?a:(a>b?a:b);}
+// Nuovo stato del gruppo dopo una scelta (pura).
+function dichConVoci(stato,voci,revocate,quando){
+  return{voci,revocate:revocate||stato.revocate,aggiornataIl:dichMax(stato.aggiornataIl,quando)};
+}
+// Valori da scrivere sulla Bozza per un gruppo: solo current (initial mai
+// scritto, vedi sopra).
+function campiDichiarazioni(v,tipo,stato){
+  const out={};out[DICH_CAMPO[tipo]]=scriviDichiarazioni(stato);
+  return out;
+}
+
+// Operazioni proposte da MichelinAI: forma minima, limiti, niente campi in
+// piu'. Ritorna null se l'operazione non e' utilizzabile.
+function normalizzaOperazioneDich(op){
+  if(!op||typeof op!=='object'||Array.isArray(op))return null;
+  const azione=op.azione, tipo=op.tipo;
+  if(!['aggiungi','modifica','revoca'].includes(azione)||!DICH_TIPI.includes(tipo))return null;
+  const out={azione,tipo,id:typeof op.id==='string'?op.id.slice(0,80):null,
+    testo:dichTesto(op.testo,DICH_LIMITI.testo),citazione:dichTesto(op.citazione,DICH_LIMITI.citazione),
+    origine:op.origine==='chef'?'chef':'proposta'};
+  if(azione!=='aggiungi'&&!out.id)return null;
+  if(azione!=='revoca'&&!out.testo)return null;
+  return out;
+}
+// Da dove viene la citazione: il messaggio di questo turno o una domanda
+// dello chef negli scambi inviati (mai una risposta di MichelinAI). Ritorna
+// il momento della frase, o null se la citazione non c'e'.
+function momentoCitazione(citazione,contesto){
+  const c=dichNorm(citazione);
+  if(c.length<3)return null;
+  if(dichNorm(contesto.messaggio).includes(c))return contesto.inviatoIl;
+  const storia=(contesto.storia||[]).slice().reverse(); // la piu' recente prima
+  const t=storia.find(s=>dichNorm(s.question).includes(c));
+  return t?dichData(t.createdAt):null;
+}
+
+// Applica le operazioni di un turno di MichelinAI alla Bozza (pura).
+// - origine 'chef': registrata solo se la citazione si ritrova nelle parole
+//   dello chef e se nessuna sua scelta esplicita successiva la contraddice:
+//   aggiungi -> la frase non e' piu' vecchia dell'ultima scelta sul gruppo;
+//   modifica/revoca -> la voce e' ancora attiva e la frase non e' piu'
+//   vecchia della sua ultima modifica. Una modifica a mano fatta durante
+//   l'attesa, o una revoca, prevalgono quindi sempre.
+// - origine 'proposta': non registrata, torna come proposta da confermare.
+// Ritorna {campi, applicate, proposte, scartate}: campi e' l'oggetto da
+// unire alla Bozza (vuoto se nulla cambia).
+function applicaDichiarazioniM2(v,operazioni,contesto,nuovoId,quando){
+  const ris={campi:{},applicate:[],proposte:[],scartate:[]};
+  const stati={};DICH_TIPI.forEach(t=>{stati[t]=dichiarazioniDi(v,t);});
+  const cambiati={};
+  (Array.isArray(operazioni)?operazioni:[]).slice(0,DICH_LIMITI.operazioni).forEach(grezza=>{
+    const op=normalizzaOperazioneDich(grezza);
+    if(!op){ris.scartate.push({op:grezza,motivo:'forma non valida'});return;}
+    const st=stati[op.tipo];
+    const voce=op.id?st.voci.find(x=>x.id===op.id):null;
+    if(op.azione!=='aggiungi'&&!voce){ris.scartate.push({op,motivo:'voce non piu\' attiva'});return;}
+    if(op.origine!=='chef'){
+      ris.proposte.push(Object.assign({},op,{tempId:'dp_'+nuovoId(),riferimentoIl:voce?voce.modificata_il:null}));
+      return;
+    }
+    const momento=momentoCitazione(op.citazione,contesto);
+    if(!momento){ris.scartate.push({op,motivo:'citazione non trovata nelle parole dello chef'});return;}
+    if(op.azione==='aggiungi'){
+      if(st.aggiornataIl&&momento<st.aggiornataIl){ris.scartate.push({op,motivo:'superata da una scelta successiva dello chef'});return;}
+      if(st.voci.some(x=>dichNorm(x.testo)===dichNorm(op.testo))){ris.scartate.push({op,motivo:'gia\' presente'});return;}
+      if(st.voci.length>=DICH_LIMITI.voci){ris.scartate.push({op,motivo:'troppe voci'});return;}
+      const nuova={id:'dc_'+nuovoId(),testo:op.testo,citazione:op.citazione,origine:'chef',acquisita_il:quando,modificata_il:momento};
+      stati[op.tipo]=dichConVoci(st,st.voci.concat([nuova]),null,momento);
+      ris.applicate.push(Object.assign({},op,{id:nuova.id}));
+    }else{
+      if(voce.modificata_il&&momento<voce.modificata_il){ris.scartate.push({op,motivo:'superata da una scelta successiva dello chef'});return;}
+      if(op.azione==='modifica'){
+        stati[op.tipo]=dichConVoci(st,st.voci.map(x=>x.id===voce.id?Object.assign({},x,{testo:op.testo,citazione:op.citazione,modificata_il:momento}):x),null,momento);
+      }else{
+        stati[op.tipo]=dichConVoci(st,st.voci.filter(x=>x.id!==voce.id),st.revocate.concat([{id:voce.id,revocata_il:momento}]),momento);
+      }
+      ris.applicate.push(op);
+    }
+    cambiati[op.tipo]=true;
+  });
+  Object.keys(cambiati).forEach(t=>Object.assign(ris.campi,campiDichiarazioni(v,t,stati[t])));
+  return ris;
+}
+// Scelta esplicita dello chef (a mano o confermando una proposta): vale
+// adesso. Ritorna i campi da unire alla Bozza, o null se non applicabile.
+function sceltaDichiarazione(v,tipo,scelta,nuovoId,quando){
+  if(!DICH_TIPI.includes(tipo))return null;
+  const st=dichiarazioniDi(v,tipo);
+  const voce=scelta.id?st.voci.find(x=>x.id===scelta.id):null;
+  let nuovo;
+  if(scelta.azione==='aggiungi'){
+    const testo=dichTesto(scelta.testo,DICH_LIMITI.testo);
+    if(!testo||st.voci.length>=DICH_LIMITI.voci)return null;
+    if(st.voci.some(x=>dichNorm(x.testo)===dichNorm(testo)))return null;
+    nuovo=dichConVoci(st,st.voci.concat([{id:'dc_'+nuovoId(),testo,citazione:dichTesto(scelta.citazione,DICH_LIMITI.citazione)||null,origine:scelta.origine||'chef',acquisita_il:quando,modificata_il:quando}]),null,quando);
+  }else if(scelta.azione==='modifica'){
+    const testo=dichTesto(scelta.testo,DICH_LIMITI.testo);
+    if(!voce||!testo)return null;
+    if(testo===voce.testo)return null;
+    nuovo=dichConVoci(st,st.voci.map(x=>x.id===voce.id?Object.assign({},x,{testo,modificata_il:quando}):x),null,quando);
+  }else if(scelta.azione==='revoca'){
+    if(!voce)return null;
+    nuovo=dichConVoci(st,st.voci.filter(x=>x.id!==voce.id),st.revocate.concat([{id:voce.id,revocata_il:quando}]),quando);
+  }else return null;
+  return campiDichiarazioni(v,tipo,nuovo);
+}
+// Proposta di MichelinAI confermata dallo chef: se nel frattempo lo chef ha
+// cambiato a mano la voce interessata, la proposta non vale piu'.
+function confermaPropostaDich(v,proposta,nuovoId,quando){
+  if(!proposta)return null;
+  if(proposta.azione!=='aggiungi'){
+    const voce=vociAttive(v,proposta.tipo).find(x=>x.id===proposta.id);
+    if(!voce||(voce.modificata_il||null)!==(proposta.riferimentoIl||null))return null;
+  }
+  return sceltaDichiarazione(v,proposta.tipo,{azione:proposta.azione,id:proposta.id,testo:proposta.testo,citazione:proposta.citazione,origine:'proposta'},nuovoId,quando);
+}
+// Nuova bozza: solo le voci attive, con nuovi identificativi (indipendenti
+// dall'originale), nessuna revocata, nessuna citazione di altre conversazioni.
+function copiaDichiarazioni(v,nuovoId,quando){
+  const out={};
+  DICH_TIPI.forEach(t=>{
+    const voci=vociAttive(v,t);
+    out[DICH_CAMPO[t]]=voci.length?scriviDichiarazioni({voci:voci.map(x=>({id:'dc_'+nuovoId(),testo:x.testo,citazione:null,origine:'precedente',acquisita_il:quando,modificata_il:quando})),revocate:[],aggiornataIl:quando}):null;
+    out[DICH_CAMPO_INIZIALE[t]]=null;
+  });
+  return out;
+}
+
+// ══════════════════════════════════════════════════════════
 // M2 — SVILUPPO: Context Builder (R3B)
 // Adapter puro e di sola lettura: prepara, dallo stato PSL già caricato
 // (Ricetta/Bozza corrente, L2, L3, intention/criteria), il payload
@@ -8456,8 +8692,9 @@ function costruisciPayloadM2(recipeId, message, classification){
       return Object.assign({},item,{baselineStatus:baselineStatusById[item.id]||'current'});
     }),
     l3:(recipe.l3Items||[]).slice(),
-    intention:{initial:v.intentionInitial!=null?v.intentionInitial:null,current:v.intentionCurrent!=null?v.intentionCurrent:null},
-    criteria:{initial:v.criteriaInitial!=null?v.criteriaInitial:null,current:v.criteriaCurrent!=null?v.criteriaCurrent:null},
+    // 4a: intenzioni e criteri attivi, con il loro id (per modificarli o
+    // revocarli). Mai le voci revocate, mai il valore grezzo.
+    dichiarazioni:dichiarazioniPerAi(v,true),
     history:history, // P2: scambi precedenti di QUESTA Ricetta, mai di altre
     message:message||'',
   };
@@ -8490,6 +8727,14 @@ async function runM2(recipeId, message){
   // ricalcolata) arriva ora esplicitamente al payload — vedi costruisciPayloadM2.
   const payload=costruisciPayloadM2(recipeId,message,classification);
   if(!payload)return;
+  // 4a: parole dello chef inviate in questo turno (messaggio e domande degli
+  // scambi precedenti, con la loro data) e momento dell'invio: servono a
+  // verificare le citazioni e la precedenza delle scelte successive.
+  const entryStoria=S.m2TurnsByVariant&&S.m2TurnsByVariant[variantId];
+  const contestoDichiarazioni={
+    messaggio:payload.message,inviatoIl:new Date().toISOString(),
+    storia:(entryStoria&&Array.isArray(entryStoria.turns)?entryStoria.turns:[]).slice(-6).map(t=>({question:typeof t.question==='string'?t.question.slice(0,1500):'',createdAt:t.createdAt})),
+  };
 
   const chiaveM2=recipeId+'|'+variantId;
   S.m2Loading=true;S.m2LoadingKey=chiaveM2;S.m2Error[variantId]=null;render();
@@ -8514,14 +8759,12 @@ async function runM2(recipeId, message){
     if(!Array.isArray(parsed.l2_updates)||!Array.isArray(parsed.l2_new)||!Array.isArray(parsed.l3_candidates)){
       throw new Error('Forma del blocco strutturato non valida: array attesi assenti (l2_updates/l2_new/l3_candidates)');
     }
-    if(!('intention_change' in parsed)||!('criteria_change' in parsed)){
-      throw new Error('Forma del blocco strutturato non valida: intention_change/criteria_change assenti');
-    }
-    if(parsed.intention_change!==null&&(typeof parsed.intention_change!=='object'||Array.isArray(parsed.intention_change))){
-      throw new Error('intention_change non valido');
-    }
-    if(parsed.criteria_change!==null&&(typeof parsed.criteria_change!=='object'||Array.isArray(parsed.criteria_change))){
-      throw new Error('criteria_change non valido');
+    // 4a: intenzioni e criteri arrivano come operazioni in «dichiarazioni».
+    // Assente = nessuna operazione (l'assenza non e' mai una revoca).
+    // intention_change/criteria_change del contratto precedente non sono piu'
+    // usati: se presenti vengono ignorati, mai adottati.
+    if(parsed.dichiarazioni!==undefined&&parsed.dichiarazioni!==null&&!Array.isArray(parsed.dichiarazioni)){
+      throw new Error('dichiarazioni non valide');
     }
 
     // Controllo avanzato (stale-Bozza), più severo di M1: non basta l'id,
@@ -8571,8 +8814,9 @@ async function runM2(recipeId, message){
       classification:classification,
       l2Updates:l2UpdatesResult,
       l2New:l2NewResult,
-      intentionChange:parsed.intention_change,
-      criteriaChange:parsed.criteria_change,
+      dichiarazioni:Array.isArray(parsed.dichiarazioni)?parsed.dichiarazioni:[], // 4a: da verificare e applicare (acquisisciDichiarazioniM2)
+      contestoDichiarazioni:contestoDichiarazioni,
+      dichiarazioniProposte:[], // 4a: proposte in attesa di un gesto dello chef
       l3Candidates:l3CandidatesResult,
     };
     S.m2Loading=false;S.m2LoadingKey=null;
@@ -8605,8 +8849,11 @@ async function runM2(recipeId, message){
 //     questo turno (indipendentemente da cosa M2 abbia proposto per quell'id).
 //   confirmNewL2Indexes: number[]   — indici in S.m2Result[..].l2New per
 //     cui il chef autorizza la creazione anche se decision_state==='confirmed'.
-//   adoptIntention / adoptCriteria: boolean — adotta la proposta corrente
-//     (intentionChange/criteriaChange) come atto esplicito del chef.
+// 4a: intenzioni e criteri non passano piu' da qui (niente adoptIntention/
+// adoptCriteria): le dichiarazioni esplicite sono acquisite da
+// acquisisciDichiarazioniM2, le proposte confermate con
+// confermaPropostaDichiarazioneM2. Questa funzione non le modifica mai, e il
+// ripristino locale dopo un salvataggio non riuscito le lascia come sono.
 //
 // Nota implementativa (gap R3D, non riaperto qui): S.m2Result[..].l2Updates
 // conserva, per gli id NON applicati da R3D (chefAttributedThisTurn:false),
@@ -8636,12 +8883,9 @@ async function applyM2Persistence(recipeId, options){
   // R3F: per tempId (stabile attraverso applicazioni successive dello
   // stesso turno), mai più per indice posizionale — vedi tempId in runM2.
   const confirmNewL2Ids=options.confirmNewL2Ids||[];
-  const adoptIntention=options.adoptIntention===true;
-  const adoptCriteria=options.adoptCriteria===true;
 
   const result={
     ok:false,l2Applied:[],l2Created:[],l2Rejected:[],
-    intentionAdopted:false,criteriaAdopted:false,
     l3Created:[],l3Deferred:[],l3Rejected:[],
     error:null,
   };
@@ -8745,29 +8989,7 @@ async function applyM2Persistence(recipeId, options){
     result.l2Created.push(newItem.id);
   });
 
-  // ---- C. intention ----
-  let nextIntentionInitial=v.intentionInitial!=null?v.intentionInitial:null;
-  let nextIntentionCurrent=v.intentionCurrent!=null?v.intentionCurrent:null;
-  if(adoptIntention){
-    const proposal=m2Result.intentionChange;
-    if(proposal&&typeof proposal==='object'&&!Array.isArray(proposal)){
-      if(nextIntentionInitial==null)nextIntentionInitial=proposal;
-      nextIntentionCurrent=proposal;
-      result.intentionAdopted=true;
-    }
-  }
-
-  // ---- D. criteria (simmetrico a intention) ----
-  let nextCriteriaInitial=v.criteriaInitial!=null?v.criteriaInitial:null;
-  let nextCriteriaCurrent=v.criteriaCurrent!=null?v.criteriaCurrent:null;
-  if(adoptCriteria){
-    const proposal=m2Result.criteriaChange;
-    if(proposal&&typeof proposal==='object'&&!Array.isArray(proposal)){
-      if(nextCriteriaInitial==null)nextCriteriaInitial=proposal;
-      nextCriteriaCurrent=proposal;
-      result.criteriaAdopted=true;
-    }
-  }
+  // ---- C/D. intention/criteria: 4a, non piu' qui (vedi sopra) ----
 
   // ---- E. L3 consolidation ----
   // ATTENZIONE (semantica, non solo tecnica): "evidence non vuota" NON è
@@ -8871,8 +9093,6 @@ async function applyM2Persistence(recipeId, options){
       if(i!==(recipe.currentLabIdx||0))return lv;
       return Object.assign({},lv,{
         l2Items:nextL2Items,
-        intentionInitial:nextIntentionInitial,intentionCurrent:nextIntentionCurrent,
-        criteriaInitial:nextCriteriaInitial,criteriaCurrent:nextCriteriaCurrent,
       });
     }),
     l3Items:nextL3Items,
@@ -8887,7 +9107,23 @@ async function applyM2Persistence(recipeId, options){
   const fresh=R(recipeId);
   const ok=await saveToSupabase(fresh);
   if(!ok){
-    S.recipes=S.recipes.map(function(r){return r.id===recipeId?previousRecipeSnapshot:r;});
+    // 4a: il ripristino riguarda solo cio' che questa funzione ha cambiato.
+    // Intenzioni e criteri restano quelli attuali della pagina: una scelta
+    // dello chef (o un'acquisizione) fatta durante il salvataggio non va
+    // persa, e verra' reinviata dal salvataggio successivo.
+    const attuale=R(recipeId);
+    S.recipes=S.recipes.map(function(r){
+      if(r.id!==recipeId)return r;
+      const lvAttuale=attuale&&attuale.labVersions.find(function(lv){return lv.id===variantId;});
+      if(!lvAttuale)return previousRecipeSnapshot;
+      return Object.assign({},previousRecipeSnapshot,{labVersions:previousRecipeSnapshot.labVersions.map(function(lv){
+        if(lv.id!==variantId)return lv;
+        return Object.assign({},lv,{
+          intentionInitial:lvAttuale.intentionInitial,intentionCurrent:lvAttuale.intentionCurrent,
+          criteriaInitial:lvAttuale.criteriaInitial,criteriaCurrent:lvAttuale.criteriaCurrent,
+        });
+      })});
+    });
     result.ok=false;
     result.error='Salvataggio M2 non riuscito: stato locale ripristinato';
     return result;
@@ -8908,19 +9144,18 @@ async function applyM2Persistence(recipeId, options){
   //   applicate con successo qui non vi compaiono più).
   // - l2New: solo survivingL2New (le entry create sono state escluse al
   //   punto B, mai rimesse in lista: il loro tempId non torna riusabile).
-  // - intentionChange/criteriaChange: azzerate solo se adottate ORA.
+  // - dichiarazioniProposte (4a): restano finche' lo chef non le conferma o
+  //   le ignora; non sono mai applicate da qui.
   // - l3Candidates: solo survivingL3Candidates (A/B pending, D/C/E/F già
   //   esclusi al punto E secondo le regole congelate sopra).
   const newL2UpdatesRejected=result.l2Rejected
     .filter(function(r){return r.kind==='update';})
     .map(function(r){return{id:r.id,reason:r.reason};});
-  const newIntentionChange=result.intentionAdopted?null:m2Result.intentionChange;
-  const newCriteriaChange=result.criteriaAdopted?null:m2Result.criteriaChange;
+  const proposteDich=Array.isArray(m2Result.dichiarazioniProposte)?m2Result.dichiarazioniProposte:[];
 
   const hasPending=newL2UpdatesRejected.length>0
     ||survivingL2New.length>0
-    ||newIntentionChange!=null
-    ||newCriteriaChange!=null
+    ||proposteDich.length>0
     ||survivingL3Candidates.length>0;
 
   if(!hasPending){
@@ -8931,8 +9166,6 @@ async function applyM2Persistence(recipeId, options){
     S.m2Result[variantId]=Object.assign({},m2Result,{
       l2Updates:{items:l2UpdatesResult.items,applied:[],rejected:newL2UpdatesRejected},
       l2New:survivingL2New,
-      intentionChange:newIntentionChange,
-      criteriaChange:newCriteriaChange,
       l3Candidates:survivingL3Candidates,
     });
   }
@@ -8979,14 +9212,141 @@ async function confermaNuovoM2(recipeId,tempId){
   render();
 }
 
-async function adottaIntentionM2(recipeId){
-  await applyM2Persistence(recipeId,{adoptIntention:true});
+// ══════════════════════════════════════════════════════════
+// 4a — ACQUISIZIONE E SCELTE DELLO CHEF (intenzioni e criteri)
+// Ogni cambiamento resta nella pagina con gli stessi identificativi e viene
+// salvato dalla coda di 3a: se il salvataggio non riesce, «Non salvato ·
+// Riprova» lo reinvia (nessuna nuova chiamata AI, nessun duplicato: il
+// valore e' scritto per intero sulla Bozza). La riga in testata indica «non
+// ancora salvato» finche' il server non conferma un salvataggio che lo copre.
+// ══════════════════════════════════════════════════════════
+const _dichNonSalvate={};
+function segnaDichiarazioniDaSalvare(recipeId,variantId){
+  _dichNonSalvate[variantId]={recipeId,copre:statoSalvataggio(recipeId).modifiche};
+}
+function dichiarazioniNonSalvate(variantId){
+  const c=_dichNonSalvate[variantId];
+  if(!c)return false;
+  const s=_statoSalvataggio[c.recipeId];
+  return !!s&&s.salvate<c.copre&&S.recipes.some(r=>r.id===c.recipeId);
+}
+function aggiornaDichiarazioniSalvate(){
+  const salvate=Object.keys(_dichNonSalvate).filter(vid=>!dichiarazioniNonSalvate(vid));
+  salvate.forEach(vid=>{delete _dichNonSalvate[vid];});
+  if(salvate.length)render();
+}
+// Unisce i campi alla Bozza indicata (per id, mai per posizione) e programma
+// il salvataggio. Ritorna false se la Bozza non c'e' piu'.
+function scriviDichiarazioniBozza(recipeId,variantId,campi){
+  const recipe=R(recipeId);
+  if(!recipe||!campi||!recipe.labVersions.some(lv=>lv.id===variantId))return false;
+  S.recipes=S.recipes.map(r=>r.id!==recipeId?r:Object.assign({},r,{labVersions:r.labVersions.map(lv=>lv.id===variantId?Object.assign({},lv,campi):lv)}));
+  autosave(recipeId);
+  segnaDichiarazioniDaSalvare(recipeId,variantId);
+  return true;
+}
+// Dopo una risposta di MichelinAI: applica le dichiarazioni esplicite
+// verificate, mette da parte le proposte. Le operazioni grezze sono
+// consumate qui una sola volta: un nuovo tentativo di salvataggio non le
+// riapplica mai.
+function acquisisciDichiarazioniM2(recipeId){
+  const recipe=R(recipeId);
+  const v=recipe&&curLab(recipe);
+  const m2Result=v&&S.m2Result[v.id];
+  if(!m2Result||!Array.isArray(m2Result.dichiarazioni)||!m2Result.dichiarazioni.length)return null;
+  const ris=applicaDichiarazioniM2(v,m2Result.dichiarazioni,m2Result.contestoDichiarazioni||{},uid,new Date().toISOString());
+  if(ris.scartate.length)console.warn('[4a] dichiarazioni non registrate:',ris.scartate);
+  S.m2Result[v.id]=Object.assign({},m2Result,{dichiarazioni:[],dichiarazioniProposte:(m2Result.dichiarazioniProposte||[]).concat(ris.proposte)});
+  if(Object.keys(ris.campi).length)scriviDichiarazioniBozza(recipeId,v.id,ris.campi);
+  return ris;
+}
+function rimuoviPropostaDich(variantId,tempId){
+  const m=S.m2Result[variantId];
+  if(!m)return;
+  const resto=(m.dichiarazioniProposte||[]).filter(p=>p.tempId!==tempId);
+  const altro=(((m.l2Updates||{}).rejected)||[]).length||(m.l2New||[]).length||(m.l3Candidates||[]).length;
+  if(!resto.length&&!altro)delete S.m2Result[variantId];
+  else S.m2Result[variantId]=Object.assign({},m,{dichiarazioniProposte:resto});
+}
+function confermaPropostaDichiarazioneM2(recipeId,tempId){
+  const recipe=R(recipeId);
+  const v=recipe&&curLab(recipe);
+  const m=v&&S.m2Result[v.id];
+  const proposta=m&&(m.dichiarazioniProposte||[]).find(p=>p.tempId===tempId);
+  if(!proposta)return;
+  const campi=confermaPropostaDich(v,proposta,uid,new Date().toISOString());
+  rimuoviPropostaDich(v.id,tempId);
+  if(!campi){toast('Questa proposta non vale piu\': la voce e\' stata cambiata nel frattempo.','ti-alert-circle');render();return;}
+  scriviDichiarazioniBozza(recipeId,v.id,campi);
   render();
 }
-
-async function adottaCriteriaM2(recipeId){
-  await applyM2Persistence(recipeId,{adoptCriteria:true});
+function ignoraPropostaDichiarazioneM2(recipeId,tempId){
+  const recipe=R(recipeId);
+  const v=recipe&&curLab(recipe);
+  if(!v)return;
+  rimuoviPropostaDich(v.id,tempId);
   render();
+}
+// Modifica e revoca a mano, dalla riga in testata. I parametri arrivano dagli
+// attributi data-* (mai inseriti come codice nel gestore).
+function apriModificaDichiarazione(el){
+  S.dichModifica={variantId:el.dataset.v,tipo:el.dataset.t,id:el.dataset.id};
+  render();
+  setTimeout(()=>{const i=document.getElementById('dich-modifica-input');if(i){i.focus();i.select&&i.select();}},0);
+}
+function annullaModificaDichiarazione(){S.dichModifica=null;render();}
+function salvaModificaDichiarazione(el){
+  const recipeId=el.dataset.r,tipo=el.dataset.t,id=el.dataset.id;
+  const input=document.getElementById('dich-modifica-input');
+  const testo=input?input.value:'';
+  const recipe=R(recipeId);
+  const v=recipe&&curLab(recipe);
+  S.dichModifica=null;
+  if(!v){render();return;}
+  if(!dichTesto(testo,DICH_LIMITI.testo)){render();return;} // testo vuoto: nessuna modifica (per togliere una voce c'e' «Togli»)
+  const campi=sceltaDichiarazione(v,tipo,{azione:'modifica',id,testo},uid,new Date().toISOString());
+  if(campi)scriviDichiarazioniBozza(recipeId,v.id,campi);
+  render();
+}
+function revocaDichiarazione(el){
+  const recipeId=el.dataset.r,tipo=el.dataset.t,id=el.dataset.id;
+  const recipe=R(recipeId);
+  const v=recipe&&curLab(recipe);
+  if(!v)return;
+  const voce=vociAttive(v,tipo).find(x=>x.id===id);
+  if(!voce)return;
+  if(!confirm('Togliere «'+voce.testo+'»? MichelinAI e il Consulto non ne terranno più conto.'))return;
+  const campi=sceltaDichiarazione(v,tipo,{azione:'revoca',id},uid,new Date().toISOString());
+  if(S.dichModifica&&S.dichModifica.id===id)S.dichModifica=null;
+  if(campi)scriviDichiarazioniBozza(recipeId,v.id,campi);
+  render();
+}
+// Riga discreta in testata della Bozza: nascosta se non c'e' nulla. Testi
+// sempre protetti (escAttr), identificativi solo in attributi data-*.
+function renderDichiarazioniBozza(recipe,v,tema){
+  if(!recipe||!v||!ciSonoDichiarazioni(v))return'';
+  const classico=tema==='classic';
+  const nonSalvate=dichiarazioniNonSalvate(v.id);
+  const mod=S.dichModifica&&S.dichModifica.variantId===v.id?S.dichModifica:null;
+  const dati=(t,x)=>'data-r="'+escAttr(recipe.id)+'" data-v="'+escAttr(v.id)+'" data-t="'+escAttr(t)+'" data-id="'+escAttr(x.id)+'"';
+  const gruppo=(t,etichetta)=>{
+    const voci=vociAttive(v,t);
+    if(!voci.length)return'';
+    return'<div class="dich-gruppo"><span class="dich-etichetta">'+etichetta+'</span>'+voci.map(x=>{
+      if(mod&&mod.tipo===t&&mod.id===x.id){
+        return'<span class="dich-voce dich-voce-mod"><input id="dich-modifica-input" class="dich-input" maxlength="'+DICH_LIMITI.testo+'" value="'+escAttr(x.testo)+'" aria-label="Modifica" onkeydown="if(event.key===\'Enter\'){event.preventDefault();salvaModificaDichiarazione(this);}else if(event.key===\'Escape\'){annullaModificaDichiarazione();}" '+dati(t,x)+'>'
+          +'<button class="dich-btn" '+dati(t,x)+' onclick="salvaModificaDichiarazione(this)">Salva</button>'
+          +'<button class="dich-btn" onclick="annullaModificaDichiarazione()">Annulla</button></span>';
+      }
+      return'<span class="dich-voce"'+(x.citazione?' title="'+escAttr('Dallo chef: «'+x.citazione+'»')+'"':'')+'>'
+        +'<button class="dich-testo" '+dati(t,x)+' onclick="apriModificaDichiarazione(this)" aria-label="'+escAttr('Modifica: '+x.testo)+'">'+escAttr(x.testo)+'</button>'
+        +'<button class="dich-togli" '+dati(t,x)+' onclick="revocaDichiarazione(this)" aria-label="'+escAttr('Togli: '+x.testo)+'" title="Togli">×</button></span>';
+    }).join('')+'</div>';
+  };
+  return'<div class="dich-riga'+(classico?' dich-classico':'')+'">'
+    +gruppo('intenzione','Intenzione')+gruppo('criterio','Criteri')
+    +(nonSalvate?'<span class="dich-stato">non ancora salvato</span>':'')
+    +'</div>';
 }
 
 // Costruisce il blocco di azioni pending per la bozza corrente, leggendo
@@ -9021,15 +9381,26 @@ function renderMichelinAIPendingActions(recipeId,v){
       +'</div>';
   }).join('');
 
-  const azioneIntention=m2Result.intentionChange?('<div class="ai-pending-action" style="padding:10px 12px;background:var(--white);border:1px solid var(--border);border-radius:var(--r-md);display:flex;justify-content:flex-end">'
-    +'<button class="btn btn-lab btn-sm" onclick="adottaIntentionM2(\''+recipeId+'\')"><i class="ti ti-bulb"></i> Adotta intenzione</button>'
-    +'</div>'):'';
+  // 4a: proposte di intenzioni e criteri (mai registrate senza un gesto).
+  const vociPerId={};
+  DICH_TIPI.forEach(t=>vociAttive(v,t).forEach(x=>{vociPerId[t+'|'+x.id]=x;}));
+  const azioniDich=(m2Result.dichiarazioniProposte||[]).map(function(p){
+    const nome=p.tipo==='criterio'?'criterio':'intenzione';
+    const voce=p.id?vociPerId[p.tipo+'|'+p.id]:null;
+    let frase;
+    if(p.azione==='aggiungi')frase='Registrare come '+nome+': «'+escAttr(p.testo)+'»?';
+    else if(p.azione==='modifica')frase='Cambiare '+(nome==='criterio'?'il criterio':'l\'intenzione')+' «'+escAttr(voce?voce.testo:'')+'» in «'+escAttr(p.testo)+'»?';
+    else frase='Togliere '+(nome==='criterio'?'il criterio':'l\'intenzione')+' «'+escAttr(voce?voce.testo:'')+'»?';
+    if(p.azione!=='aggiungi'&&!voce)return'';
+    const dati='data-r="'+escAttr(recipeId)+'" data-p="'+escAttr(p.tempId)+'"';
+    return'<div class="ai-pending-action" style="padding:10px 12px;background:var(--white);border:1px solid var(--border);border-radius:var(--r-md);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
+      +'<div style="flex:1;min-width:180px;font-size:13px;color:var(--dark);line-height:1.4">'+frase+'</div>'
+      +'<span style="display:flex;gap:6px"><button class="btn btn-lab btn-sm" '+dati+' onclick="confermaPropostaDichiarazioneM2(this.dataset.r,this.dataset.p)"><i class="ti ti-check"></i> Sì</button>'
+      +'<button class="btn btn-outline btn-sm" '+dati+' onclick="ignoraPropostaDichiarazioneM2(this.dataset.r,this.dataset.p)">No</button></span>'
+      +'</div>';
+  }).join('');
 
-  const azioneCriteria=m2Result.criteriaChange?('<div class="ai-pending-action" style="padding:10px 12px;background:var(--white);border:1px solid var(--border);border-radius:var(--r-md);display:flex;justify-content:flex-end">'
-    +'<button class="btn btn-lab btn-sm" onclick="adottaCriteriaM2(\''+recipeId+'\')"><i class="ti ti-target-arrow"></i> Adotta criterio</button>'
-    +'</div>'):'';
-
-  const tutte=azioniEsistenti+azioniNuove+azioneIntention+azioneCriteria;
+  const tutte=azioniEsistenti+azioniNuove+azioniDich;
   if(!tutte)return'';
   return'<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">'+tutte+'</div>';
 }
@@ -9103,11 +9474,24 @@ function collegamentiConsultoCoerenti(l2Items){
 // risposta, il risultato viene scartato (le rivalutazioni valgono solo per la
 // versione inviata). Ingredienti, passaggi, porzioni e note (baseline), piu'
 // nome della Ricetta e resa dichiarata con la sua unita'.
+// 4a: durate previste dei passaggi, nello stesso ordine di v.steps (solo per
+// il Consulto: mai nella baseline delle osservazioni). null dove non indicata
+// o se passaggi e durate non sono allineati.
+function durateConsulto(v){
+  const steps=(v&&v.steps)||[];
+  const strutturati=getStructuredSteps(steps,v&&v.stepsV2).slice().sort((a,b)=>a.order-b.order);
+  if(strutturati.length!==steps.length)return steps.map(()=>null);
+  return strutturati.map((x,n)=>{
+    const d=x&&x.expectedDurationSeconds;
+    return (x.text||'')===(steps[n]||'')&&typeof d==='number'&&isFinite(d)&&d>0?d:null;
+  });
+}
 function improntaConsulto(recipe,v){
   return KhubReconciliation.computeCurrentBaseline(v).baseline_hash+'|'+JSON.stringify([
     (recipe&&recipe.name)||'',
     v&&v.declaredYieldQty!=null?v.declaredYieldQty:null,
     v&&v.declaredYieldUnit!=null?v.declaredYieldUnit:null,
+    durateConsulto(v), // 4a: una durata cambiata e' una Ricetta cambiata
   ]);
 }
 // Consulto il cui salvataggio non e' ancora confermato dal server: per
@@ -9222,9 +9606,10 @@ async function runM1(recipeId){
       recipe:{id:recipe.id,name:recipe.name,category:recipe.category},
       // FIX 2C (C6): null solo nel payload per l'AI; lo snapshot (baseline L2) resta invariato.
       // P0-c.1: per l'AI (non per la baseline) anche la conversione in grammi mancante.
-      variant:{id:v.id,ingredients:snapshot.ingredients.map((x,n)=>{const o=(v.ingredients||[])[n];return x.qtyKind==='certa'&&o&&typeof computeFormulationWeights==='function'&&computeFormulationWeights([o]).status==='incomplete'?Object.assign({},x,{conversioneGrammi:'da_confermare'}):x;}),steps:snapshot.steps,resa:resaPerAi(v),note:snapshot.note},
-      intention:{initial:v.intentionInitial||null,current:v.intentionCurrent||null},
-      criteria:{initial:v.criteriaInitial||null,current:v.criteriaCurrent||null},
+      // 4a: durate dei passaggi solo per l'AI (lo snapshot resta invariato).
+      variant:{id:v.id,ingredients:snapshot.ingredients.map((x,n)=>{const o=(v.ingredients||[])[n];return x.qtyKind==='certa'&&o&&typeof computeFormulationWeights==='function'&&computeFormulationWeights([o]).status==='incomplete'?Object.assign({},x,{conversioneGrammi:'da_confermare'}):x;}),durate:durateConsulto(v),steps:snapshot.steps,resa:resaPerAi(v),note:snapshot.note},
+      // 4a: solo intenzioni e criteri attivi, mai le voci revocate.
+      dichiarazioni:dichiarazioniPerAi(v,false),
       l3:(recipe.l3Items||[]).slice(0,20).map(x=>({distilledContent:x.distilledContent,contextConditions:x.contextConditions,knownLimits:x.knownLimits})),
       // P2: questioni già affrontate (Consulti precedenti e MichelinAI): stato,
       // decisione, provenienza e contenuto. Il server le riassume e le limita.
@@ -9886,9 +10271,13 @@ async function inviaMichelinAI(recipeId){
   recordM2Turn(variantId,domanda,S.m2Result[variantId].response); // turno completato -> cronologia (salvataggio separato, non atteso)
   render(); // la risposta è visibile SUBITO, prima ancora del salvataggio automatico
 
+  // 4a: dichiarazioni esplicite verificate -> nella Bozza (stesso
+  // salvataggio qui sotto); proposte -> in attesa di un gesto dello chef.
+  const acquisite=acquisisciDichiarazioniM2(recipeId);
   const esitoAutoApply=await applyM2Persistence(recipeId,{}); // solo parte auto-applicabile; saveToSupabase toasta già da sé in caso di errore
   if(esitoAutoApply&&esitoAutoApply.ok){
     delete S.m2SaveFailed[variantId];
+    if(acquisite&&acquisite.applicate.length&&!dichiarazioniNonSalvate(variantId))toast('Intenzioni e criteri della Bozza aggiornati','ti-target-arrow');
   }else{
     S.m2SaveFailed[variantId]=true; // m2Result resta intatto (rollback R3E): nessuna proposta persa, solo bloccato un nuovo invio
   }
@@ -11008,7 +11397,7 @@ function renderLabRecipe(recipe){
           <span>${escAttr(recipe.category)}</span>
           <span>${escAttr(v.label)}</span>
           <span>${recipe.labVersions.length} bozz${recipe.labVersions.length!==1?'e':'a'} LAB</span>
-        </div>
+        </div>${renderDichiarazioniBozza(recipe,v,'classic')}
       </div>
 
     </div>
@@ -14392,7 +14781,7 @@ function renderLabD3(recipe,v,P,pesiLab){
       <div class="d3-labhead-main">
         ${d3Pill('lab')}
         <textarea class="d3-titolo-input d3-serif" rows="1" oninput="d3Autosize(this)" onchange="onLabDraftNameChange('${rid}',this.value.replace(/\\s*\\n\\s*/g,' '))" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="Nome della Ricetta" title="Tocca per modificare il nome">${d3Esc(v.name||recipe.name)}</textarea>
-        <div class="d3-sub">${[cat?d3Esc(cat):'',d3Esc(v.label||''),nIng+' ingredient'+(nIng===1?'e':'i'),nPass+' passagg'+(nPass===1?'io':'i')].filter(Boolean).join(' · ')}</div>
+        <div class="d3-sub">${[cat?d3Esc(cat):'',d3Esc(v.label||''),nIng+' ingredient'+(nIng===1?'e':'i'),nPass+' passagg'+(nPass===1?'io':'i')].filter(Boolean).join(' · ')}</div>${renderDichiarazioniBozza(recipe,v,'d3')}
         ${renderLabFormulazioneD3(recipe,v,pesiLab)}
       </div>
       <div class="d3-labhead-side">

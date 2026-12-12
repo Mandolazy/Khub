@@ -96,6 +96,7 @@ const client = new Function('S', `
   ${extract('function curLab(recipe)')}
   ${extract('function renderContenutoL2Umano(content)')}
   ${extract('function renderMichelinAIPendingActions(recipeId,v)')}
+  ${require('./_khub-4a-helpers').codice4a(html)}
   return { renderContenutoL2Umano, renderMichelinAIPendingActions };`);
 
 test('X1. HTML e script nel contenuto AI restano testo', () => {

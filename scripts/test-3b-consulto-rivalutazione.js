@@ -75,7 +75,7 @@ try {
     'function improntaConsulto(recipe,v)', 'function collegamentiConsultoCoerenti(l2Items)', 'function consultoNonSalvato(variantId)', 'function aggiornaConsultiSalvati()',
     'function applicaRivalutazioniConsulto(l2Items,rivalutazioni,refToId,baseline,nuovoId,quando)',
     'function hasM1(v)', 'function hasConsulto(v)',
-    'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai');
+    'function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)', 'async function runM1(recipeId)'].map(extract).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto');
 } catch (e) { CLIENT_M1 = null; console.log('  (funzioni 3b assenti: ' + e.message + ')'); }
 
 const M1 = (testo, obs, riv) => testo + '\n===M1_OBSERVATIONS===\n' + JSON.stringify(riv === undefined ? { observations: obs } : { observations: obs, rivalutazioni: riv });

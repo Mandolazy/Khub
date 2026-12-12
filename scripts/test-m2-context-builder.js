@@ -49,7 +49,7 @@ const srcR = extractFunction('function R(id)');
 const srcCurLab = extractFunction('function curLab(recipe)');
 const srcBuilder = extractFunction('function costruisciPayloadM2(recipeId, message, classification)');
 // LAB FIX 2C (C6): dipendenze di costruisciPayloadM2 (obiettivo non impostato = null nel payload).
-const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai'); // A6: resa nel contesto AI
+const srcTargetDeps = ['function parseLocaleNumber(value)', 'function labTargetIsSet(value)', 'function targetForAi(value)'].map(extractFunction).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto'); // A6: resa nel contesto AI
 
 console.log('A. estrazione e caricamento in sandbox');
 
@@ -106,7 +106,8 @@ test('il payload ha esattamente le chiavi top-level previste dal contratto R3A',
   const builder = loadBuilder(S);
   const payload = builder('r1', 'Come evito che stracci?');
   // P2: 'history' = scambi precedenti della stessa Ricetta (vuoto senza cronologia).
-  assert.deepStrictEqual(Object.keys(payload).sort(), ['criteria', 'history', 'intention', 'l2', 'l3', 'message', 'mode', 'recipe', 'variant'].sort());
+  // 4a: intention/criteria sostituiti da dichiarazioni (solo voci attive, con id).
+  assert.deepStrictEqual(Object.keys(payload).sort(), ['dichiarazioni', 'history', 'l2', 'l3', 'message', 'mode', 'recipe', 'variant'].sort());
   assert.strictEqual(payload.mode, 'm2');
   assert.deepStrictEqual(payload.history, []);
 });
@@ -246,12 +247,13 @@ test('il builder non muta S/recipe/variant/L2 anche quando classification marca 
 console.log('');
 console.log('D. intention/criteria: passthrough senza inferenza');
 
-test('intention_initial/current e criteria_initial/current vengono riportati senza modifica', () => {
+test('4a: intenzione e criteri correnti (formato precedente) arrivano come voci attive leggibili; i valori iniziali non sono inviati', () => {
   const S = { recipes: [fixtureRecipeCompleta()] };
   const builder = loadBuilder(S);
   const payload = builder('r1', '');
-  assert.deepStrictEqual(payload.intention, { initial: { text: 'ricetta tradizionale' }, current: { text: 'ricetta tradizionale, piu\' cremosa' } });
-  assert.deepStrictEqual(payload.criteria, { initial: { list: ['cremosita\''] }, current: { list: ['cremosita\'', 'niente grumi'] } });
+  assert.deepStrictEqual(payload.dichiarazioni.intenzioni, [{ id: 'dc_precedente', testo: 'ricetta tradizionale, piu\' cremosa' }]);
+  assert.deepStrictEqual(payload.dichiarazioni.criteri, [{ id: 'dc_precedente', testo: 'cremosita\'; niente grumi' }]);
+  assert.ok(!('intention' in payload) && !('criteria' in payload), 'nessun valore grezzo (ne\' iniziale ne\' corrente)');
 });
 
 console.log('');
@@ -277,8 +279,7 @@ test('funziona con nessun M1 pregresso, L2 vuoto, L3 vuoto, intention/criteria n
   const payload = builder('r_min', '');
   assert.deepStrictEqual(payload.l2, []);
   assert.deepStrictEqual(payload.l3, []);
-  assert.deepStrictEqual(payload.intention, { initial: null, current: null });
-  assert.deepStrictEqual(payload.criteria, { initial: null, current: null });
+  assert.deepStrictEqual(payload.dichiarazioni, { intenzioni: [], criteri: [] });
   assert.strictEqual(payload.variant.note, '');
 });
 
