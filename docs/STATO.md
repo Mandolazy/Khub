@@ -1,6 +1,6 @@
 # KHUB — Stato del progetto
 
-**Aggiornato all':** 11 dicembre 2026 (rilascio della correzione di 3b).
+**Aggiornato al:** 15 dicembre 2026 (rilascio di 4a).
 
 Legenda:
 - **[V]** verificato direttamente in una sessione Claude Code (repository, codice, test);
@@ -9,6 +9,10 @@ Legenda:
 
 ## 1. Versione in Production
 
+- **Rilascio del 15/12/2026: 4a, intenzioni e criteri dello chef e autonomia del Consulto** (DECISIONI C10, C11, E13) — commit `8c8b659` e `d9051eb` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `c7d9037` [V]. Modifiche a `khub_mvp.html` e alle sole istruzioni e messaggi dell'AI in `api/chat.js` (Consulto e MichelinAI LAB); nessuna modifica a schema, vincoli, migrazioni, configurazioni, accesso, `middleware.js`, `lib/`, motore di ridimensionamento o Idee [V]. Prima del rilascio: `main` invariato a `c7d9037`, nessun branch con lavoro concorrente e nessun'altra sessione operativa visibile (prime righe dell'elenco delle sessioni; le sessioni avviate sul computer possono non comparire), suite ordinaria eseguita [V]; nuovo backup Production [F, 15/12] (§6). **4a non è chiuso: collaudo funzionale in Production in attesa** [F].
+  - **Dati:** intenzioni e criteri scritti solo in `intention_current` e `criteria_current` (formato `khub-4a`, voci revocate senza testo); `intention_initial` e `criteria_initial` non sono più scritti [V, codice e test]. Prima del rilascio tutti e quattro i campi erano vuoti in tutte le 232 varianti [F, 15/12].
+  - **Compatibilità con il database reale:** vincoli di `variants` (Q1–Q4 del 12–13/12), `l2_items_handoff_iff_source_chk`, chiavi esterne di `l3_items` (migrazione 0001) e corpo reale del trigger `trg_variants_touch_contenuto_modificato_il` riprodotti nei test simulati [V]; trigger: intenzioni e criteri non entrano nella firma del contenuto, quindi non cambiano la data di modifica [V, codice e test]. `test-supabase-roundtrip` non eseguito [C fino al collaudo].
+- **Riferimento per il ripristino di 4a:** **`FMAZF3hyz`** — commit `c7d9037`, branch `main`, Production, «Ready · Latest», «Current», dominio `khub-gold.vercel.app`, indirizzo `khub-5ko529f94-michela-s-projects1.vercel.app`, 11/12/2026 [F, pannello Vercel, 15/12; V, GitHub]. Ripristino: in Vercel, rimettere in Production quel deployment. Il ripristino del codice non cambia i dati: la versione precedente rilegge e risalva le dichiarazioni nel formato di 4a senza perderle e non mostra mai all'AI una voce revocata [V, test C8]; per tornare allo stato precedente dei dati serve il backup del 15/12 (§6).
 - **Rilascio dell'11/12/2026: correzione di 3b (persistenza delle osservazioni «aggiornate»)** — commit `f71338a` più questo aggiornamento dei documenti, integrati in `main` con avanzamento fast-forward da `c31fce3` [V]. Solo `khub_mvp.html` e test; nessuna modifica a server, schema del database, vincoli, configurazioni, MichelinAI o Idee [V]. Prima del rilascio: `main` invariato a `c31fce3`, nessuna sessione o branch concorrente, suite ordinaria eseguita [V]; nuovo backup Production [F, 11/12] (§6). **3b non è chiuso: collaudo funzionale in Production in attesa** [F].
   - **Problema riscontrato nel collaudo del 9–11/12** [F, log Vercel]: con l'esito «aggiornata» la nuova osservazione del Consulto veniva salvata con `source_l2_item_id` valorizzato; il database la rifiutava (errore 23514, vincolo `l2_items_handoff_iff_source_chk`: il riferimento è ammesso solo per la provenienza `handoff`, osservazione ripresa da un'altra Ricetta). Il salvataggio falliva a ogni tentativo, anche con «Non salvato · Riprova». La rivalutazione nell'interfaccia funzionava (vaniglia aggiornata, raffreddamento superato, osservazioni «cucina» aperte) [F].
   - **Salvataggio parziale** [F, query di sola lettura dell'11/12]: le varianti sono scritte prima delle osservazioni, quindi nel database è rimasto il testo del nuovo Consulto mentre nessuna osservazione è stata scritta (la richiesta delle osservazioni è unica e viene rifiutata per intero). Nessuna correzione manuale dei dati: il testo sarà sostituito dal prossimo Consulto su quella Ricetta.
@@ -68,6 +72,16 @@ Legenda:
   - salvataggio non confermato: il risultato resta in pagina con gli stessi identificativi, «Non salvato · Riprova» (salvataggio di 3a) e «Consulto effettuato · non ancora salvato» nel pannello; il nuovo tentativo salva senza nuova chiamata AI; nessuna duplicazione anche se il server aveva già scritto (verificato con risposta del server persa nella demo locale, che non applica i vincoli del database) [V]. **Correzione dell'11/12:** il collaudo in Production ha mostrato che con `c31fce3` il salvataggio delle osservazioni «aggiornate» era rifiutato dal database (vedi §1); la frase precedente valeva solo per la demo locale [F/V];
   - «aggiornata»: collegamento storico nel contenuto (`precedente` / `sostituitaDa`), `source_l2_item_id` sempre nullo per il Consulto (dall'11/12, `f71338a`) [V].
   Limiti residui: non verificato con l'AI reale [C]; le osservazioni esistenti non ancora classificate possono essere classificate «ricetta» e chiuse al primo Consulto [V, codice]; una chiusura errata dell'AI non si annulla dall'interfaccia (per C5 nessuna chiusura o riapertura manuale), motivazione e storico restano visibili [V]; chiudendo la pagina confermando l'avviso del browser un Consulto non ancora salvato si perde, come ogni modifica non salvata (limite di 3a) [V, codice].
+- **Intenzioni e criteri della Ricetta e autonomia del Consulto (4a, rilascio del 15/12)** [V, codice e test con risposte AI simulate; collaudo in Production in attesa, C]:
+  - MichelinAI registra come intenzione o criterio solo ciò che lo chef dichiara in modo esplicito, con una citazione presente in un suo messaggio (mai in una risposta dell'AI); ipotesi e casi ambigui diventano proposte da confermare (Sì/No); vince sempre l'ultima scelta esplicita dello chef; una voce revocata o superata non viene mai recuperata; le scelte di formulazione non vengono registrate; nessuna modifica alla ricetta;
+  - riga discreta nell'intestazione della Bozza (Direzione 3 e classica), nascosta se vuota, con modifica e revoca; «non ancora salvato» finché il server non conferma; testi protetti; i pulsanti «Adotta» sono stati sostituiti;
+  - «Nuova bozza» copia solo le voci attive, indipendenti dall'originale;
+  - il Consulto segue un metodo a fasi (coerenza tra ingredienti e procedimento, anche per i raggruppamenti), riceve le durate dei passaggi e le sole voci attive, presenta la nota automatica come provenienza della Bozza; zero osservazioni è un esito valido; le durate fanno parte dell'impronta del Consulto ma non del riferimento salvato;
+  - **salvataggio di MichelinAI non confermato:** stessa regola del Consulto di 3b — nessun ripristino della ricetta; osservazioni, consolidamenti e dichiarazioni restano in pagina con gli stessi identificativi, insieme alle modifiche fatte dallo chef nel frattempo; «Riprova salvataggio» o «Non salvato · Riprova» reinviano la pagina senza nuova chiamata AI e senza duplicati, anche dopo una scrittura parziale o una risposta persa; MichelinAI resta bloccata finché una risposta positiva del server non copre il turno; la coda del turno successivo non viene toccata.
+  Limiti residui:
+  - il salvataggio del server non è transazionale: **chiudendo la pagina dopo una scrittura parziale il database può restare incompleto** (per esempio intenzioni e criteri del turno scritti, osservazioni no); la coerenza completa non è garantita [V, codice];
+  - se il server rifiutasse in modo permanente un'osservazione, la Ricetta resterebbe «Non salvato» finché la pagina è aperta (limite comune a 3a, 3b e 4a; distinzione tra errori permanenti e temporanei rinviata) [V, codice];
+  - non verificato con l'AI reale [C].
 - **Interfaccia:** clic perso dopo la modifica di un campo; modifiche perse se si chiude la pagina entro 1,5 secondi. **Corretta da 3a** (rilascio del 9/12, `b3fbbec`), compresa la finestra di 3 secondi dopo la validazione in cui una modifica non veniva salvata [V, codice e test]. **Collaudo in Production positivo, 3a chiuso** [F, 9/12]. Verifiche superate [F]: Nuovo Consulto al primo clic dopo una modifica; aggiunta di un ingrediente al primo clic dopo una modifica; avviso del browser con modifiche non ancora salvate; modifiche presenti dopo «Salvato» e ricaricamento; ricaricamento senza avviso dopo il salvataggio; riordinamento dei passaggi nella Direzione 3 con persistenza del nuovo ordine.
   Limiti residui, non bloccanti, nessuna correzione autorizzata in questa fase [F]:
   - passando direttamente da un campo di compilazione a un altro subito dopo una modifica serve un secondo clic (comportamento precedente, confermato nel collaudo) [F];
@@ -87,7 +101,7 @@ Legenda:
   1. manca la chiave esterna `variants.origin_variant_id`; nessun riferimento orfano;
   2. e 3. tabella e colonne `canonical_ingredient_id` della 0009 (3 record);
   4. `m2_turns` senza policy (RLS attiva, accesso solo dal server): **non ripristinare** la policy permissiva;
-  5. trigger `trg_variants_touch_contenuto_modificato_il`, non versionato nel repository.
+  5. trigger `trg_variants_touch_contenuto_modificato_il`, non versionato nel repository; corpo letto il 13/12/2026 [F]: alla creazione la data di modifica si imposta solo se c'è la firma del contenuto; in aggiornamento resta invariata se la riga non aveva firma, cambia solo se la firma cambia. Non dipende da intenzioni e criteri [V, confronto con il codice].
 - **Altre particolarità:**
   - 31 Ricette con firma del contenuto ma senza data di modifica [F]; questione rinviata, senza date retroattive (DECISIONI E7);
   - lo script `docs/proposte/elimina_scheda_se_vuota.sql` non si installa più dopo la 0013 [V];
@@ -114,6 +128,11 @@ Legenda:
     - SHA-256 `c1026b52df199d04d231643e8c30f2cba6bd57ee5c42a618bb2d0b961c8a169e`;
     - comprende il salvataggio parziale del collaudo di 3b (testo del Consulto senza le osservazioni); precede la prima scrittura di dati di 3b nel database;
     - **nessuna prova di ripristino completo effettuata**.
+  - **backup prima del rilascio di 4a, 15/12/2026 alle 00:06 CET** [F]:
+    - file `~/KHUB-backup/KHUB-production-20261215-000538.dump`, 872 KB; `TABLE DATA`: 18; `pg_restore --list` eseguito correttamente;
+    - SHA-256 `4af9b705d934fe32da1aa1abf281abbeb35816a0e676abaab82edc8ce1d5a638`;
+    - conteggi prima del rilascio: recipes 146, variants 232, ingredients 1626, production_sessions 31, ideas 5, l2_items 212, l3_items 0, m2_turns 30; `intention_current`, `criteria_current`, `intention_initial`, `criteria_initial` valorizzati: 0;
+    - **nessuna prova di ripristino effettuata**.
 - **Supabase Free:** nessun backup automatico; sospensione per inattività già avvenuta (dicembre) [F].
 - **Materiali di lavoro delle sessioni:** ZIP del 27/11 conservato dalla fondatrice [F].
 - **Chiave Anthropic storica** esposta nei commit di maggio 2026 (mascherata `sk-ant-api03-NmT…4gAA`):
@@ -126,7 +145,13 @@ Legenda:
 
 ## 7. Test
 
-**Suite ordinaria:** 73 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
+**Suite ordinaria:** 74 suite in `scripts/` (alcune nel browser con Playwright), senza servizi reali. Comando in `CLAUDE.md` §6.
+
+Esito di riferimento al 15/12 su `d9051eb` (4a) [V]:
+- **73 superate su 74**, compreso il nuovo `test-4a-intenzioni-consulto` (27 casi, risposte AI simulate, flusso reale client–server con PostgREST simulato che applica i vincoli di `variants`, `l2_items`, `l3_items` e il corpo reale del trigger): dei 21 casi della prima versione, 20 falliscono sul codice `c7d9037` (B3 passava già); i 6 casi aggiunti sul salvataggio di MichelinAI (X1, X2, D1–D4) falliscono su `8c8b659`;
+- **1 fallita nota:** `test-m2-contract` (stesso controllo, preesistente).
+- Test esistenti aggiornati dove 4a cambia davvero il comportamento (adozione sostituita dall'acquisizione, nuovo contenuto della richiesta all'AI, nessun ripristino della ricetta dopo un salvataggio di MichelinAI non confermato, impronte ed elenchi delle funzioni modificate), con la motivazione nel codice.
+- `test-supabase-roundtrip` e `test-m1-live` non eseguiti.
 
 Esito di riferimento all'11/12 su `f71338a` (correzione di 3b) [V]:
 - **72 superate su 73**; `test-3b-consulto-rivalutazione` ha 21 casi e i suoi server simulati applicano il vincolo reale `l2_items_handoff_iff_source_chk`, letto dalle migrazioni; sul codice `c31fce3` falliscono R5, R12, R14–R16, R18, R20, R21 (rifiuto del database come nel collaudo);
@@ -158,7 +183,10 @@ Le anomalie del §3 non sono intercettate dalla suite attuale.
    - **3a** — clic persi e salvataggio automatico: integrato in `main` e rilasciato il 9/12/2026; collaudo in Production positivo; **chiuso** con limiti residui documentati (§3);
    - **3b** — rivalutazione delle osservazioni del Consulto (C5): rilasciato il 9/12/2026; collaudo sospeso l'11/12 per il rifiuto del database sulle osservazioni «aggiornate»; correzione rilasciata l'11/12 (`f71338a`); **collaudo funzionale in Production in attesa**; non ancora chiuso.
 4. Collaudo delle correzioni.
-5. Ripresa dello sviluppo delle funzionalità.
+5. Ripresa dello sviluppo delle funzionalità:
+   - **4a** — intenzioni e criteri dello chef, autonomia del Consulto, regola di 3b estesa al salvataggio di MichelinAI: rilasciato il 15/12/2026; **collaudo funzionale in Production in attesa**; non ancora chiuso;
+   - **4b**: non implementato; da definire e autorizzare;
+   - **data del Consulto**: intervento separato e successivo.
 
 Per i punti 2 e 3, soluzione tecnica, gestione dei dati preesistenti e perimetro vanno discussi e approvati prima di implementare.
 
@@ -183,6 +211,9 @@ Per i punti 2 e 3, soluzione tecnica, gestione dei dati preesistenti e perimetro
 - Ingredienti canonici: funzione sospesa (DECISIONI D4).
 - Audit economico AI (branch `claude/dreamy-rubin-ysj8o8`): da riprendere nella documentazione dopo verifica dei contenuti riservati (DECISIONI D5).
 - Piano Supabase, prova di ripristino, documentazione degli oggetti del DB non versionati: da decidere (audit generale, P1).
+- Salvataggio transazionale del server e distinzione tra errori permanenti e temporanei: rinviati (4a).
+- Collaudo di 4a con interruzione della rete: distinguere il fallimento della chiamata AI (nessuna risposta, errore di MichelinAI, nulla da salvare) dal fallimento del salvataggio dopo la risposta (risposta visibile, «Riprova salvataggio» e «Non salvato · Riprova»).
+- Nei test esistenti diversi da `test-4a-intenzioni-consulto` la simulazione del trigger resta quella precedente (data aggiornata quando cambia la firma); il comportamento reale è riprodotto solo nel test di 4a [V].
 
 ## 10. Riferimenti
 
