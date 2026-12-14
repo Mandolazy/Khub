@@ -13,9 +13,12 @@
  *   - variants_recipe_id_fkey: recipe_id esistente in recipes;
  *   - intention_* e criteria_*: jsonb, null ammesso, nessun vincolo;
  *   - l2_items_handoff_iff_source_chk (migrazioni 0001/0002);
- *   - trigger trg_variants_touch_contenuto_modificato_il: corpo NON verificato;
- *     simulato come nei test esistenti (data aggiornata quando cambia
- *     contenuto_hash). Vedi C7 per cosa dimostra e cosa no.
+ *   - trigger trg_variants_touch_contenuto_modificato_il: corpo reale letto in
+ *     Production dalla fondatrice (13/12/2026) e riprodotto riga per riga
+ *     (INSERT: data solo se la firma c'e'; UPDATE: data invariata se la riga
+ *     non aveva firma, aggiornata solo se la firma cambia);
+ *   - l3_items: recipe_id -> recipes e origin_l2_item_id -> l2_items
+ *     (migrazione 0001, chiavi esterne).
  * Scritture non transazionali come il server reale: varianti prima delle
  * osservazioni; fallimento iniettabile sulle osservazioni (scrittura
  * parziale) e risposta persa dopo una scrittura riuscita.
@@ -105,6 +108,14 @@ function makeFakeSupabase() {
     }
     return null;
   }
+  // Chiavi esterne di l3_items (migrazione 0001): Ricetta e osservazione di origine devono esistere.
+  function controllaL3(rows) {
+    for (const r of rows) {
+      if (!(tables.recipes || []).some(x => x.id === r.recipe_id)) return 'l3_items_recipe_id_fkey';
+      if (!(tables.l2_items || []).some(x => x.id === r.origin_l2_item_id)) return 'l3_items_origin_l2_item_id_fkey';
+    }
+    return null;
+  }
   function controllaL2(rows) {
     for (const r of rows) if ((r.provenance_type === 'handoff') !== (r.source_l2_item_id != null)) return 'l2_items_handoff_iff_source_chk';
     return null;
@@ -132,16 +143,23 @@ function makeFakeSupabase() {
     if (method === 'POST' || method === 'PATCH') {
       const data = [].concat(JSON.parse(opts.body));
       if (table === 'l2_items' && guasti.l2Prossimi > 0) { guasti.l2Prossimi--; return reply(500, { message: 'guasto simulato sulle osservazioni' }); }
-      const viol = table === 'variants' ? controllaVarianti(data.map(r => Object.assign({}, rows.find(x => x.id === r.id) || {}, r))) : table === 'l2_items' ? controllaL2(data) : null;
+      const viol = table === 'variants' ? controllaVarianti(data.map(r => Object.assign({}, rows.find(x => x.id === r.id) || {}, r))) : table === 'l2_items' ? controllaL2(data) : table === 'l3_items' ? controllaL3(data) : null;
       if (viol) { log.violazioni.push(viol); return reply(400, { code: '23514', message: viol }); }
       log.scritture.push({ table, n: data.length });
       data.forEach(row => {
         const i = row.id != null ? rows.findIndex(r => r.id === row.id) : -1;
         const prima = i >= 0 ? rows[i] : null;
         const dopo = Object.assign({}, prima || {}, row, table === 'm2_turns' && !row.created_at ? { created_at: new Date().toISOString() } : {});
-        // Trigger trg_variants_touch_contenuto_modificato_il (corpo non verificato in Production):
-        // simulato come nei test esistenti, data aggiornata quando cambia contenuto_hash.
-        if (table === 'variants' && (!prima || dopo.contenuto_hash !== prima.contenuto_hash)) dopo.contenuto_modificato_il = '2026-12-12T08:00:' + String(++tick).padStart(2, '0') + 'Z';
+        // Trigger trg_variants_touch_contenuto_modificato_il: corpo reale di Production (letto il 13/12/2026).
+        // Un upsert su una riga esistente passa dal ramo UPDATE (OLD = riga esistente, NEW = riga aggiornata).
+        if (table === 'variants') {
+          const nn = x => x == null ? null : x;
+          const ora = () => '2026-12-12T08:00:' + String(++tick).padStart(2, '0') + 'Z';
+          if (!prima) { if (nn(dopo.contenuto_hash) !== null) dopo.contenuto_modificato_il = ora(); } // INSERT
+          else if (nn(prima.contenuto_hash) === null) dopo.contenuto_modificato_il = prima.contenuto_modificato_il; // OLD senza firma
+          else if (nn(dopo.contenuto_hash) !== nn(prima.contenuto_hash)) dopo.contenuto_modificato_il = ora(); // firma cambiata
+          else dopo.contenuto_modificato_il = prima.contenuto_modificato_il; // firma uguale
+        }
         if (i >= 0) rows[i] = dopo; else rows.push(dopo);
       });
       return reply(201, null);
@@ -204,7 +222,7 @@ try {
   ].map(extract).concat(html.match(/var SESSION_SCALING_[A-Z_]+=\{[^}]*\};/g), [
     html.match(/var DECLARED_YIELD_UNIT_MAX_LENGTH=\d+;/)[0], html.match(/var DECLARED_YIELD_MEASURE_UNITS=\{[\s\S]*?\n\};/)[0],
     html.match(/var DECLARED_YIELD_UNSUPPORTED_UNITS=\[[^\]]*\];/)[0],
-  ]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto', 'm2');
+  ]).join('\n') + require('./_khub-a6-helpers').codiceA6(html, 'ai') + require('./_khub-4a-helpers').codice4a(html, 'consulto', 'm2', 'm2salva');
 } catch (e) { console.log('  (flusso 4a assente: ' + e.message + ')'); }
 
 let handler;
@@ -259,7 +277,7 @@ function makeFlusso(fake, opts = {}) {
     var _inviaSalvataggio=saveToSupabase; saveToSupabase=salvaInCoda;
     return { S, loadFromSupabase, saveToSupabase, inviaMichelinAI, riprovaSalvataggioM2, riprovaSalvataggi, ricettaNonSalvata, statoSalvataggio,
       confermaPropostaDichiarazioneM2, ignoraPropostaDichiarazioneM2, salvaModificaDichiarazione, revocaDichiarazione, renderDichiarazioniBozza,
-      renderMichelinAIPendingActions, dichiarazioniNonSalvate, duplicaVersioneLAB, vociAttive, R, curLab };`)(
+      renderMichelinAIPendingActions, dichiarazioniNonSalvate, duplicaVersioneLAB, vociAttive, R, curLab, upLab, m2NonSalvato };`)(
     clientFetch, log, KhubReconciliation, doc, silenzioso,
     (fn, ms) => { const id = ++tid; timers.push({ id, fn, ms }); return id; },
     id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); });
@@ -632,16 +650,25 @@ const VARIANTE_DB_VOCI = (fake, id, campo) => { const x = dbVar(fake, id)[campo]
     assert.strictEqual(fake.tables.l2_items.filter(x => x.variant_id === nuova.id).length, 0, 'nessuna osservazione ereditata');
   });
 
-  await test('C7. trigger simulato (data aggiornata quando cambia contenuto_hash): acquisire o togliere intenzioni non cambia la data di modifica della Bozza', async () => {
+  await test('C7. trigger reale di Production: acquisire o togliere intenzioni e criteri non cambia firma ne\' data di modifica della Bozza; una vera modifica della ricetta si\'', async () => {
     const { fake, c } = await nuovoFlusso({ risposte: () => M2('Ok.', [SAC]) });
-    await c.api.saveToSupabase(c.api.R('rC')); // prima firma salvata
+    // Riga gia' firmata e datata, come le Bozze di Production (altrimenti il trigger non cambierebbe mai la data).
+    Object.assign(dbVar(fake, 'lvC'), { contenuto_hash: 'firma-precedente', contenuto_modificato_il: '2026-11-05T10:00:00Z' });
+    await c.api.saveToSupabase(c.api.R('rC')); // prima firma salvata: diversa dalla precedente -> data aggiornata
     const d0 = dbVar(fake, 'lvC').contenuto_modificato_il, h0 = dbVar(fake, 'lvC').contenuto_hash;
-    assert.ok(h0, 'firma salvata');
+    assert.ok(h0 && h0 !== 'firma-precedente', 'firma salvata');
+    assert.ok(d0 && d0 !== '2026-11-05T10:00:00Z', 'il trigger reagisce a una firma diversa');
     await c.ask('Uso sac a poche');
+    assert.deepStrictEqual(VARIANTE_DB_VOCI(fake, 'lvC', 'criteria_current'), ['Utilizzabile con sac à poche']);
     const id = c.api.vociAttive(c.lab(), 'criterio')[0].id;
     c.api.revocaDichiarazione(c.dataset('criterio', id)); await c.scorri();
-    assert.strictEqual(dbVar(fake, 'lvC').contenuto_hash, h0);
-    assert.strictEqual(dbVar(fake, 'lvC').contenuto_modificato_il, d0);
+    assert.deepStrictEqual(dbVar(fake, 'lvC').criteria_current.voci, [], 'revoca salvata');
+    assert.strictEqual(dbVar(fake, 'lvC').contenuto_hash, h0, 'firma invariata');
+    assert.strictEqual(dbVar(fake, 'lvC').contenuto_modificato_il, d0, 'data invariata');
+    // Controllo di sensibilita': una modifica del procedimento cambia firma e data.
+    c.api.upLab('rC', lab => Object.assign({}, lab, { steps: lab.steps.concat(['Riposare 10 minuti.']) })); await c.scorri();
+    assert.notStrictEqual(dbVar(fake, 'lvC').contenuto_hash, h0);
+    assert.notStrictEqual(dbVar(fake, 'lvC').contenuto_modificato_il, d0, 'la modifica della ricetta aggiorna la data');
   });
 
   await test('C8. ritorno alla versione precedente (main c7d9037): legge e risalva i valori nuovi senza perderli; il suo messaggio al modello non contiene mai una voce revocata', async () => {
@@ -699,6 +726,132 @@ const VARIANTE_DB_VOCI = (fake, id, campo) => { const x = dbVar(fake, id)[campo]
     const m = c.api.renderDichiarazioniBozza(c.api.R('rC'), c.lab(), 'classic');
     assert.match(m, /<input id="dich-modifica-input"[^>]*value="&lt;img src=x onerror=alert\(1\)&gt;&quot;&#39;"/);
     assert.strictEqual(c.api.renderDichiarazioniBozza(c.api.R('rC'), Object.assign({}, c.lab(), { criteriaCurrent: null }), 'd3'), '', 'nascosta se vuota');
+  });
+
+
+  console.log('D. salvataggio di MichelinAI non confermato: stessa regola del Consulto (3b) — nessun ripristino, stessi identificativi, reinvio dalla coda di 3a');
+  const OSS = { operational_state: 'open', decision_state: 'none', content: { label: 'Sac', text: 'Consistenza per sac a poche.' } };
+  // Osservazione gia' confermata dallo chef, con riscontro: origine ammessa di un consolidamento (L3).
+  const seedConfermata = fake => fake.tables.l2_items.push({ id: 'l2_conf', variant_id: 'lvC', operational_state: 'resolved', decision_state: 'confirmed',
+    content: { label: 'Vaniglia', text: 'Infusione a freddo per 12 ore.' }, evidence: { note: 'provato in servizio' }, provenance_type: 'm2', source_l2_item_id: null,
+    baseline_hash: 'h0', baseline_context: {}, created_at: '2026-11-04T00:00:00Z' });
+  const L3C = { origin_l2_item_id: 'l2_conf', distilled_content: { summary: 'Vaniglia: infusione a freddo 12 ore' } };
+  const flussoConL3 = async (opts) => { const fake = makeFakeSupabase(); seed(fake); seedConfermata(fake); globalThis.fetch = fake.fetch; const c = makeFlusso(fake, opts); await c.api.loadFromSupabase(); return { fake, c }; };
+  const idsDb = (fake, t) => fake.tables[t].map(x => x.id).sort();
+  const idsPagina = (c, t) => (t === 'l2_items' ? c.lab().l2Items : c.api.R('rC').l3Items).map(x => x.id).sort();
+
+  await test('X1. risposta persa dopo una scrittura riuscita (criterio + osservazione nuova): la pagina tiene l\'osservazione; «Riprova» non la duplica e non chiama l\'AI', async () => {
+    let perdi = 1;
+    const { fake, c } = await nuovoFlusso({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS] }), rispostaPersa: () => perdi-- > 0 });
+    await c.ask('Uso sac a poche');
+    assert.strictEqual(c.log.perse, 1);
+    assert.strictEqual(fake.tables.l2_items.length, 1, 'il database aveva gia\' scritto');
+    assert.deepStrictEqual(idsPagina(c, 'l2_items'), idsDb(fake, 'l2_items'), 'nessun ripristino: pagina allineata, stesso identificativo');
+    assert.ok(c.api.S.m2SaveFailed.lvC, 'MichelinAI bloccata finche\' il turno non e\' salvato');
+    assert.ok(c.api.m2NonSalvato('lvC'));
+    assert.strictEqual(c.api.dichiarazioniNonSalvate('lvC'), true);
+    assert.ok(!c.log.toasts.includes('Intenzioni e criteri della Bozza aggiornati'), 'nessuna conferma senza risposta positiva');
+    await c.api.riprovaSalvataggioM2('rC'); await flushAll();
+    assert.strictEqual(c.log.ai, 1, 'nessuna nuova chiamata AI');
+    assert.strictEqual(fake.tables.l2_items.length, 1, 'nessun duplicato');
+    assert.deepStrictEqual(idsPagina(c, 'l2_items'), idsDb(fake, 'l2_items'));
+    assert.strictEqual(c.api.S.m2SaveFailed.lvC, undefined);
+    assert.strictEqual(c.api.dichiarazioniNonSalvate('lvC'), false);
+    assert.deepStrictEqual(VARIANTE_DB_VOCI(fake, 'lvC', 'criteria_current'), ['Utilizzabile con sac à poche']);
+    assert.deepStrictEqual(fake.log.violazioni, []);
+    // Ricarica: una sola osservazione.
+    const c2 = makeFlusso(fake); await c2.api.loadFromSupabase();
+    assert.strictEqual(c2.lab().l2Items.length, 1);
+  });
+
+  await test('X2. modifica dello chef durante un salvataggio di MichelinAI non riuscito: resta nella pagina e arriva al database, insieme al criterio', async () => {
+    let api = null, fatto = false;
+    const { fake, c } = await nuovoFlusso({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS] }),
+      rispostaPersa: () => { if (fatto) return false; fatto = true; api.upLab('rC', lab => Object.assign({}, lab, { portionsCount: 12 })); return true; } });
+    api = c.api;
+    await c.ask('Uso sac a poche');
+    assert.ok(fatto, 'la modifica e\' avvenuta durante il salvataggio');
+    assert.strictEqual(c.lab().portionsCount, 12, 'modifica dello chef conservata nella pagina');
+    assert.deepStrictEqual(c.api.vociAttive(c.lab(), 'criterio').map(x => x.testo), ['Utilizzabile con sac à poche']);
+    assert.strictEqual(c.lab().l2Items.length, 1);
+    await c.scorri(); // salvataggio automatico di 3a della modifica
+    assert.strictEqual(dbVar(fake, 'lvC').portions_count, 12, 'la modifica arriva al database');
+    assert.deepStrictEqual(VARIANTE_DB_VOCI(fake, 'lvC', 'criteria_current'), ['Utilizzabile con sac à poche']);
+    assert.strictEqual(fake.tables.l2_items.length, 1);
+    assert.strictEqual(c.api.S.m2SaveFailed.lvC, undefined, 'turno coperto dal salvataggio confermato: MichelinAI sbloccata senza nuova AI');
+    assert.strictEqual(c.log.ai, 1);
+  });
+
+  await test('D1. scrittura parziale (consolidamento scritto, osservazioni rifiutate): nessun ripristino; il nuovo tentativo completa senza duplicare il consolidamento', async () => {
+    const { fake, c } = await flussoConL3({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS], l3_candidates: [L3C] }) });
+    fake.guasti.l2Prossimi = 1;
+    await c.ask('Uso sac a poche');
+    assert.strictEqual(fake.tables.l3_items.length, 1, 'consolidamento gia\' scritto (prima delle osservazioni)');
+    assert.strictEqual(fake.tables.l2_items.length, 1, 'osservazione nuova non scritta');
+    assert.deepStrictEqual(idsPagina(c, 'l3_items'), idsDb(fake, 'l3_items'), 'stesso identificativo in pagina');
+    assert.strictEqual(c.lab().l2Items.length, 2, 'osservazione nuova in pagina');
+    assert.ok(c.api.S.m2SaveFailed.lvC);
+    await c.api.riprovaSalvataggioM2('rC'); await flushAll();
+    assert.strictEqual(fake.tables.l3_items.length, 1, 'nessun consolidamento duplicato');
+    assert.strictEqual(fake.tables.l2_items.length, 2);
+    assert.deepStrictEqual(idsPagina(c, 'l2_items'), idsDb(fake, 'l2_items'));
+    assert.deepStrictEqual(idsPagina(c, 'l3_items'), idsDb(fake, 'l3_items'));
+    assert.strictEqual(c.log.ai, 1);
+    assert.deepStrictEqual(fake.log.violazioni, []);
+    assert.strictEqual(c.api.S.m2SaveFailed.lvC, undefined);
+  });
+
+  await test('D2. risposta persa con consolidamento e osservazione: nessun duplicato ne\' di L2 ne\' di L3 dopo il nuovo tentativo e la ricarica', async () => {
+    let perdi = 1;
+    const { fake, c } = await flussoConL3({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS], l3_candidates: [L3C] }), rispostaPersa: () => perdi-- > 0 });
+    await c.ask('Uso sac a poche');
+    assert.strictEqual(fake.tables.l3_items.length, 1); assert.strictEqual(fake.tables.l2_items.length, 2);
+    await c.api.riprovaSalvataggioM2('rC'); await flushAll();
+    await c.scorri();
+    assert.strictEqual(fake.tables.l3_items.length, 1, 'un solo consolidamento');
+    assert.strictEqual(fake.tables.l2_items.length, 2, 'nessuna osservazione duplicata');
+    const c2 = makeFlusso(fake); await c2.api.loadFromSupabase();
+    assert.strictEqual(c2.api.R('rC').l3Items.length, 1);
+    assert.strictEqual(c2.lab().l2Items.length, 2);
+    assert.strictEqual(c.log.ai, 1);
+  });
+
+  await test('D3. nuovo tentativo dopo altre modifiche dello chef: il database riceve lo stato piu\' recente (quantita\', revoca) e il turno una sola volta', async () => {
+    const { fake, c } = await nuovoFlusso({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS] }) });
+    fake.guasti.l2Prossimi = 1;
+    await c.ask('Uso sac a poche');
+    assert.ok(c.api.S.m2SaveFailed.lvC);
+    // Dopo il guasto lo chef continua a lavorare: cambia lo zucchero e toglie il criterio.
+    c.api.upLab('rC', lab => Object.assign({}, lab, { ingredients: lab.ingredients.map(i => i.name === 'Zucchero' ? Object.assign({}, i, { qty: 140 }) : i) }));
+    const id = c.api.vociAttive(c.lab(), 'criterio')[0].id;
+    c.api.revocaDichiarazione(c.dataset('criterio', id));
+    fake.guasti.l2Prossimi = 1; // anche il salvataggio automatico di queste modifiche fallisce
+    await c.scorri();
+    assert.ok(c.api.S.m2SaveFailed.lvC, 'ancora non salvato');
+    await c.api.riprovaSalvataggioM2('rC'); await flushAll();
+    assert.strictEqual(fake.tables.ingredients.find(i => i.id === 'zuccherolvC').qty, 140);
+    assert.deepStrictEqual(dbVar(fake, 'lvC').criteria_current.voci, [], 'la revoca dello chef prevale');
+    assert.strictEqual(fake.tables.l2_items.length, 1, 'osservazione del turno una sola volta');
+    assert.deepStrictEqual(idsPagina(c, 'l2_items'), idsDb(fake, 'l2_items'));
+    assert.strictEqual(c.log.ai, 1);
+    assert.strictEqual(c.api.S.m2SaveFailed.lvC, undefined);
+    assert.deepStrictEqual(fake.log.violazioni, []);
+  });
+
+  await test('D4. «salvato» solo quando una risposta positiva copre il turno: MichelinAI resta bloccata, poi si sblocca dal salvataggio di 3a senza nuova AI', async () => {
+    const { fake, c } = await nuovoFlusso({ risposte: () => M2('Ok.', [SAC], { l2_new: [OSS] }) });
+    fake.guasti.l2Prossimi = 1;
+    await c.ask('Uso sac a poche');
+    assert.ok(c.api.ricettaNonSalvata('rC'), '«Non salvato · Riprova» di 3a');
+    assert.ok(c.api.m2NonSalvato('lvC'));
+    await c.ask('Altra domanda');
+    assert.strictEqual(c.log.ai, 1, 'nessun nuovo turno finche\' il turno precedente non e\' salvato');
+    c.api.riprovaSalvataggi(); await flushAll(); // il «Riprova» generale di 3a
+    assert.strictEqual(c.api.m2NonSalvato('lvC'), false);
+    assert.strictEqual(c.api.S.m2SaveFailed.lvC, undefined, 'sbloccata dalla conferma del server');
+    assert.strictEqual(fake.tables.l2_items.length, 1);
+    await c.ask('Altra domanda');
+    assert.strictEqual(c.log.ai, 2, 'nuovo turno di nuovo possibile');
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

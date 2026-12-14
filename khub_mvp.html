@@ -2664,6 +2664,7 @@ function aggiornaIndicatoreSalvataggio(appenaSalvato){
   }
   if(appenaSalvato&&typeof aggiornaConsultiSalvati==='function')aggiornaConsultiSalvati(); // 3b
   if(appenaSalvato&&typeof aggiornaDichiarazioniSalvate==='function')aggiornaDichiarazioniSalvate(); // 4a
+  if(appenaSalvato&&typeof aggiornaM2Salvati==='function')aggiornaM2Salvati(); // 4a: turni MichelinAI
   if(appenaSalvato&&!ciSonoModificheNonSalvate())showSaveIndicator();
 }
 function riprovaSalvataggi(){
@@ -8898,9 +8899,7 @@ async function applyM2Persistence(recipeId, options){
   const m2Result=S.m2Result[variantId];
   if(!m2Result){result.error='Nessun risultato M2 da applicare per questa Bozza';return result;}
 
-  // Snapshot per rollback (D4: nessuna transazione DB, quindi il rollback
-  // è solo locale — stesso principio di runM1()).
-  const previousRecipeSnapshot=recipe;
+  // 4a: nessun ripristino locale se il salvataggio non e' confermato (vedi G).
 
   const originalL2Items=v.l2Items||[];
   const preExistingL2Ids=new Set(originalL2Items.map(function(i){return i.id;}));
@@ -9107,26 +9106,19 @@ async function applyM2Persistence(recipeId, options){
   const fresh=R(recipeId);
   const ok=await saveToSupabase(fresh);
   if(!ok){
-    // 4a: il ripristino riguarda solo cio' che questa funzione ha cambiato.
-    // Intenzioni e criteri restano quelli attuali della pagina: una scelta
-    // dello chef (o un'acquisizione) fatta durante il salvataggio non va
-    // persa, e verra' reinviata dal salvataggio successivo.
-    const attuale=R(recipeId);
-    S.recipes=S.recipes.map(function(r){
-      if(r.id!==recipeId)return r;
-      const lvAttuale=attuale&&attuale.labVersions.find(function(lv){return lv.id===variantId;});
-      if(!lvAttuale)return previousRecipeSnapshot;
-      return Object.assign({},previousRecipeSnapshot,{labVersions:previousRecipeSnapshot.labVersions.map(function(lv){
-        if(lv.id!==variantId)return lv;
-        return Object.assign({},lv,{
-          intentionInitial:lvAttuale.intentionInitial,intentionCurrent:lvAttuale.intentionCurrent,
-          criteriaInitial:lvAttuale.criteriaInitial,criteriaCurrent:lvAttuale.criteriaCurrent,
-        });
-      })});
-    });
-    result.ok=false;
-    result.error='Salvataggio M2 non riuscito: stato locale ripristinato';
-    return result;
+    // 4a (decisione della fondatrice, stessa regola del Consulto in 3b):
+    // salvataggio non confermato -> NESSUN ripristino. Osservazioni,
+    // consolidamenti e dichiarazioni restano nella pagina con gli stessi
+    // identificativi, insieme alle modifiche fatte dallo chef nel frattempo;
+    // la coda di 3a li reinvia («Non salvato · Riprova»), senza nuova
+    // chiamata AI. Il server scrive per identificativo: se il primo invio era
+    // gia' arrivato (anche solo in parte) il database converge sullo stesso
+    // risultato, senza duplicati. Il turno risulta salvato solo quando un
+    // salvataggio confermato dal server lo copre (aggiornaM2Salvati).
+    _m2NonSalvato[variantId]={recipeId,copre:statoSalvataggio(recipeId).modifiche};
+    S.m2SaveFailed[variantId]=true;
+    result.nonSalvato=true;
+    result.error='Salvataggio M2 non confermato: il risultato resta in pagina e verra\' salvato di nuovo';
   }
 
   // ---- I. potatura progressiva (R3F) ----
@@ -9158,7 +9150,10 @@ async function applyM2Persistence(recipeId, options){
     ||proposteDich.length>0
     ||survivingL3Candidates.length>0;
 
-  if(!hasPending){
+  if(S.m2Result[variantId]!==m2Result){
+    // 4a: durante il salvataggio e' gia' arrivato un altro turno: la sua
+    // coda non va toccata (questo turno e' comunque gia' nella pagina).
+  }else if(!hasPending){
     // Nessuna proposta actionable residua per questo turno: il turno si
     // chiude. Un nuovo turno M2 produrrà un nuovo S.m2Result.
     delete S.m2Result[variantId];
@@ -9170,7 +9165,7 @@ async function applyM2Persistence(recipeId, options){
     });
   }
 
-  result.ok=true;
+  result.ok=ok;
   return result;
 }
 
@@ -10226,13 +10221,13 @@ function renderM2Turns(variantId){
 // interamente S.m2Result.
 //
 // Guardrail S.m2SaveFailed (R3F, edge case): se il salvataggio automatico
-// fallisce, m2Result resta INTATTO (rollback già garantito da R3E) — ma un
-// nuovo invio chiamerebbe runM2, che sovrascrive incondizionatamente
-// S.m2Result[variantId] per il nuovo turno, perdendo lo stato non ancora
-// persistito. Blocchiamo quindi un nuovo invio per QUESTA bozza finché il
-// salvataggio non viene risolto (via riprovaSalvataggioM2, mai un nuovo
-// runM2). Guard posizionato PRIMA di runM2: nessuna nuova risposta AI
-// viene mai generata mentre il blocco è attivo.
+// non e' confermato, il risultato del turno resta nella pagina (4a, stessa
+// regola del Consulto in 3b: nessun ripristino, stessi identificativi) e
+// viene reinviato dalla coda di 3a. Blocchiamo un nuovo invio per QUESTA
+// bozza finché un salvataggio confermato non copre il turno
+// (aggiornaM2Salvati, o riprovaSalvataggioM2: mai un nuovo runM2). Guard
+// posizionato PRIMA di runM2: nessuna nuova risposta AI viene mai generata
+// mentre il blocco è attivo.
 // ══════════════════════════════════════════════════════════
 async function inviaMichelinAI(recipeId){
   const inp=document.getElementById('mai-q-input');
@@ -10279,7 +10274,7 @@ async function inviaMichelinAI(recipeId){
     delete S.m2SaveFailed[variantId];
     if(acquisite&&acquisite.applicate.length&&!dichiarazioniNonSalvate(variantId))toast('Intenzioni e criteri della Bozza aggiornati','ti-target-arrow');
   }else{
-    S.m2SaveFailed[variantId]=true; // m2Result resta intatto (rollback R3E): nessuna proposta persa, solo bloccato un nuovo invio
+    esitoSalvataggioM2NonConfermato(variantId,esitoAutoApply); // 4a: risultato in pagina, nessun nuovo invio finche' non e' salvato
   }
   render(); // riflette eventuali azioni chef pending residue e/o il guardrail di save-failed
 }
@@ -10293,13 +10288,41 @@ async function riprovaSalvataggioM2(recipeId){
   if(!v)return;
   const variantId=v.id;
 
-  const esito=await applyM2Persistence(recipeId,{});
-  if(esito&&esito.ok){
+  // 4a: il risultato del turno e' gia' nella pagina, con i suoi
+  // identificativi: si reinvia la Ricetta com'e' adesso con la coda di 3a
+  // (nessuna nuova risposta AI, nessun identificativo rigenerato).
+  const ok=await saveToSupabase(recipe);
+  if(ok&&!m2NonSalvato(variantId)){
     delete S.m2SaveFailed[variantId];
+    delete _m2NonSalvato[variantId];
   }else{
-    S.m2SaveFailed[variantId]=true; // resta bloccato: nessuna proposta persa, si può riprovare ancora
+    S.m2SaveFailed[variantId]=true; // resta bloccato: il risultato resta in pagina, si può riprovare ancora
   }
   render();
+}
+
+// 4a: turni MichelinAI il cui salvataggio non e' ancora confermato dal
+// server (stessa regola del Consulto, 3b): per variante, la Ricetta e il
+// numero di modifiche che un salvataggio riuscito deve coprire (3a).
+const _m2NonSalvato={};
+function m2NonSalvato(variantId){
+  const c=_m2NonSalvato[variantId];
+  if(!c)return false;
+  const s=_statoSalvataggio[c.recipeId];
+  return !!s&&s.salvate<c.copre&&S.recipes.some(r=>r.id===c.recipeId);
+}
+// Dopo un salvataggio confermato che copre il turno: MichelinAI si sblocca.
+function aggiornaM2Salvati(){
+  const salvati=Object.keys(_m2NonSalvato).filter(vid=>!m2NonSalvato(vid));
+  salvati.forEach(vid=>{delete _m2NonSalvato[vid];delete S.m2SaveFailed[vid];});
+  if(salvati.length)render();
+}
+// Esito negativo di applyM2Persistence per un invio: bloccato finche' il
+// turno non e' salvato (se un salvataggio successivo lo ha gia' coperto,
+// nessun blocco).
+function esitoSalvataggioM2NonConfermato(variantId,esito){
+  if(esito&&esito.nonSalvato&&!m2NonSalvato(variantId)){delete S.m2SaveFailed[variantId];delete _m2NonSalvato[variantId];return;}
+  S.m2SaveFailed[variantId]=true;
 }
 
 // ══════════════════════════════════════════════════════════

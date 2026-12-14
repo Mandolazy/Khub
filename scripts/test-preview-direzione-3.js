@@ -472,7 +472,9 @@ function clientMain(fetchImpl, nomi) {
       // 4a (intenzioni e criteri, Consulto; intervento autorizzato): acquisizione verificata dopo MichelinAI al posto
       // dell'adozione (runM2, applyM2Persistence), copia nella Nuova bozza (duplicaVersioneLAB).
       // Test: test-4a-intenzioni-consulto.
-      'applyM2Persistence', 'duplicaVersioneLAB', 'runM2'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
+      'applyM2Persistence', 'duplicaVersioneLAB', 'runM2',
+      // 4a, regola di 3b estesa a MichelinAI: retry dalla coda di 3a, senza riapplicare il turno.
+      'riprovaSalvataggioM2'].sort(), 'presentazione + ciclo di vita (attivazione diretta eliminata; eliminazioni e Unisci con esito verificato) + errori di persistenza visibili');
     assert.deepStrictEqual(rimosse.slice().sort(), ['adottaCriteriaM2', 'adottaIntentionM2'], 'solo le azioni «Adotta» sostituite da 4a');
     // P0-c: computeFormulationWeights, computeSessionScaling e buildValidatedVariantPayload cambiano (elenco sopra).
     for (const n of ['deriveYieldPerUnit', 'computeLabRounding', 'applyLabRound', 'undoLabRound', 'createProductionSession', 'onValidate', 'confirmValidate', 'rendiAttivaPronta', 'riapriProntaInLab', 'onLabDeclaredYield', 'onStepText']) // P0-c.2: onIngQty cambia (elenco sopra)
@@ -492,10 +494,10 @@ function clientMain(fetchImpl, nomi) {
     // Integrazione: runM1 e costruisciPayloadM2 sono gia' esclusi da "michelin" per P0-c.1 (main); la verifica P2 resta su presenza e cambiamento.
     for (const n of P2_MICHELIN) assert.ok(n in a && n in b && b[n] !== a[n], 'P2 presente: ' + n);
     // 4a (intervento autorizzato): acquisizione di intenzioni e criteri al posto dell'adozione. Cambiano runM2,
-    // applyM2Persistence e renderMichelinAIPendingActions (proposte Si'/No al posto di «Adotta»); le azioni «Adotta»
+    // applyM2Persistence, riprovaSalvataggioM2 (nessun ripristino, retry dalla coda di 3a) e renderMichelinAIPendingActions (proposte Si'/No al posto di «Adotta»); le azioni «Adotta»
     // sono rimosse (verificato sopra). Devono cambiare davvero; tutte le altre funzioni MichelinAI restano identiche a main.
     // Test: test-4a-intenzioni-consulto, test-m2-persistence, test-m2-ui-integration.
-    const MICHELIN_4A = ['applyM2Persistence', 'renderMichelinAIPendingActions', 'runM2'];
+    const MICHELIN_4A = ['applyM2Persistence', 'renderMichelinAIPendingActions', 'riprovaSalvataggioM2', 'runM2'];
     for (const n of MICHELIN_4A) assert.ok(n in a && n in b && b[n] !== a[n], '4a presente: ' + n);
     michelin.filter(n => !P2_MICHELIN.includes(n) && !MICHELIN_4A.includes(n) && !rimosse.includes(n)).forEach(n => assert.strictEqual(P1_REVERT[n] ? P1_REVERT[n](b[n]) : b[n], a[n], 'MichelinAI invariato: ' + n));
     for (const [m, h] of Object.entries(PROTETTE)) assert.strictEqual(sha(extractFunction(m)), h, 'cambiato: ' + m);

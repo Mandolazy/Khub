@@ -12,7 +12,11 @@
  * codice4a(html, ...gruppi) -> codice da concatenare al sorgente valutato dal
  * test. Gruppi: 'consulto' aggiunge durateConsulto (e getStructuredSteps, da
  * cui dipende); 'm2' aggiunge l'acquisizione dopo una risposta di
- * MichelinAI (acquisisciDichiarazioniM2 e il suo stato di salvataggio). Le
+ * MichelinAI (acquisisciDichiarazioniM2 e il suo stato di salvataggio);
+ * 'm2salva' aggiunge lo stato dei turni MichelinAI non ancora salvati
+ * (stessa regola del Consulto in 3b: nessun ripristino, reinvio dalla coda
+ * di 3a); '3a-stato' aggiunge lo stato di salvataggio di 3a
+ * (statoSalvataggio), solo per i test che non lo estraggono gia'. Le
  * costanti sono dichiarate con var: le dichiarazioni duplicate sono ammesse
  * (vince l'ultima, identica).
  */
@@ -43,6 +47,16 @@ function codice4a(html, ...gruppi) {
     const marker = 'function acquisisciDichiarazioniM2(recipeId)';
     const a = html.indexOf(marker);
     if (da === -1 || a === -1 || a < da) throw new Error('blocco 4a (m2) non trovato');
+    out += html.slice(da, a).replace(/^const /gm, 'var ') + estraiFunzione(html, marker) + '\n';
+  }
+  if (gruppi.includes('3a-stato')) {
+    out += 'var _statoSalvataggio={};\n' + estraiFunzione(html, 'function statoSalvataggio(id)') + '\n';
+  }
+  if (gruppi.includes('m2salva')) {
+    const da = html.indexOf('const _m2NonSalvato={};');
+    const marker = 'function esitoSalvataggioM2NonConfermato(variantId,esito)';
+    const a = html.indexOf(marker);
+    if (da === -1 || a === -1 || a < da) throw new Error('blocco 4a (m2salva) non trovato');
     out += html.slice(da, a).replace(/^const /gm, 'var ') + estraiFunzione(html, marker) + '\n';
   }
   if (gruppi.includes('consulto')) {

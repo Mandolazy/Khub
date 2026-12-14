@@ -418,7 +418,9 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'autosave', 'render', 'showSaveIndicator',
     /* 4a (intenzioni e criteri, Consulto): acquisizione dopo MichelinAI, adozione precedente rimossa, riga in testata
        (D3 e classica), copia nella Nuova bozza, durate dei passaggi al Consulto (test-4a-intenzioni-consulto.js) */
-    'applyM2Persistence', 'duplicaVersioneLAB', 'renderLabD3', 'runM2'].sort());
+    'applyM2Persistence', 'duplicaVersioneLAB', 'renderLabD3', 'runM2',
+    /* 4a, regola di 3b estesa a MichelinAI: nessun ripristino se il salvataggio non e' confermato, retry dalla coda di 3a */
+    'riprovaSalvataggioM2'].sort());
   // 4a: «Adotta intenzione/criterio» sostituite dall'acquisizione verificata e dalle proposte da confermare.
   assert.deepStrictEqual(rimosse, ['adottaIntentionM2', 'adottaCriteriaM2']);
   assert.deepStrictEqual(nuove, ['apriProduzioniScheda', 'azzeraFiltriStoricoConScheda', 'groupHistoryByRecipeVersion',
@@ -435,7 +437,8 @@ test('K1. Funzioni di motore, salvataggio, MichelinAI e calcoli identiche a main
     'campiDichiarazioni', 'ciSonoDichiarazioni', 'confermaPropostaDich', 'confermaPropostaDichiarazioneM2', 'copiaDichiarazioni', 'dichConVoci', 'dichData',
     'dichMax', 'dichNorm', 'dichTesto', 'dichiarazioniDi', 'dichiarazioniNonSalvate', 'dichiarazioniPerAi', 'durateConsulto', 'ignoraPropostaDichiarazioneM2',
     'leggiDichiarazioni', 'momentoCitazione', 'normalizzaOperazioneDich', 'renderDichiarazioniBozza', 'revocaDichiarazione', 'rimuoviPropostaDich',
-    'salvaModificaDichiarazione', 'sceltaDichiarazione', 'scriviDichiarazioni', 'scriviDichiarazioniBozza', 'segnaDichiarazioniDaSalvare', 'vociAttive'].sort());
+    'salvaModificaDichiarazione', 'sceltaDichiarazione', 'scriviDichiarazioni', 'scriviDichiarazioniBozza', 'segnaDichiarazioniDaSalvare', 'vociAttive',
+    /* 4a: turni MichelinAI non ancora salvati */ 'aggiornaM2Salvati', 'esitoSalvataggioM2NonConfermato', 'm2NonSalvato'].sort());
 });
 
 test('K2. loadFromSupabase: unica differenza la lettura di created_at delle L3; il salvataggio delle L3 non lo invia', () => {

@@ -101,7 +101,9 @@ function makeInvia(S, opts) {
   const applyImpl = opts.apply || (async () => ({ ok: true }));
   const factory = new Function(
     'S', 'document', 'runM2', 'applyM2Persistence', 'render', 'recordM2Turn', 'loadM2Turns', 'acquisisciDichiarazioniM2', 'dichiarazioniNonSalvate', 'toast',
-    srcR + '\n' + srcCurLab + '\n' + srcInvia + '\nreturn inviaMichelinAI;'
+    srcR + '\n' + srcCurLab + '\n' + srcInvia
+      // 4a: esito di un salvataggio non confermato (regola di 3b), codice reale.
+      + require('./_khub-4a-helpers').codice4a(html, 'm2salva', '3a-stato') + '\nreturn inviaMichelinAI;'
   );
   const inviaMichelinAI = factory(
     S, makeDocument(opts.inputValue),
@@ -141,21 +143,27 @@ function makeRenderPending() {
   return factory;
 }
 
-// Factory per riprovaSalvataggioM2: mai runM2, mai una nuova risposta AI —
-// solo un retry del SOLO salvataggio (applyM2Persistence(id,{})).
-function makeRiprova(S, applyImpl) {
+// Factory per riprovaSalvataggioM2: mai runM2, mai una nuova risposta AI.
+// 4a (regola di 3b): il turno e' gia' nella pagina, quindi il retry reinvia
+// la Ricetta attuale con la coda di 3a (saveToSupabase) e non riapplica piu'
+// il turno (prima: applyM2Persistence(id,{})). applyM2Persistence resta
+// iniettata solo per verificare che non venga mai chiamata.
+function makeRiprova(S, saveImpl) {
   const applyCalls = [];
+  const saveCalls = [];
   const renderLog = [];
   const factory = new Function(
-    'S', 'applyM2Persistence', 'render',
-    srcR + '\n' + srcCurLab + '\n' + srcRiprova + '\nreturn riprovaSalvataggioM2;'
+    'S', 'applyM2Persistence', 'render', 'saveToSupabase',
+    srcR + '\n' + srcCurLab + '\n' + srcRiprova + require('./_khub-4a-helpers').codice4a(html, 'm2salva', '3a-stato')
+      + '\nreturn { riprovaSalvataggioM2, _m2NonSalvato, statoSalvataggio };'
   );
-  const riprovaSalvataggioM2 = factory(
+  const out = factory(
     S,
-    async (recipeId, options) => { applyCalls.push({ recipeId, options }); return (applyImpl || (async () => ({ ok: true })))(recipeId, options); },
-    () => renderLog.push(1)
+    async (recipeId, options) => { applyCalls.push({ recipeId, options }); return { ok: true }; },
+    () => renderLog.push(1),
+    async (recipe) => { saveCalls.push(recipe); return (saveImpl || (async () => true))(recipe); }
   );
-  return { riprovaSalvataggioM2, applyCalls, renderLog };
+  return { riprovaSalvataggioM2: out.riprovaSalvataggioM2, interni: out, applyCalls, saveCalls, renderLog };
 }
 
 async function run() {
@@ -310,7 +318,8 @@ async function run() {
     assert.doesNotMatch(block, /[Cc]onferma tutto|[Aa]pplica tutt[oi]/);
     assert.doesNotMatch(html, /onclick="[^"]*applyM2Persistence/);
     const occurrences = (html.match(/applyM2Persistence\(/g) || []).length;
-    assert.strictEqual(occurrences, 5, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari + riprovaSalvataggioM2 (retry), nessun\'altra chiamata (4a: adottaIntentionM2/adottaCriteriaM2 rimosse)');
+    // 4a: il retry riprovaSalvataggioM2 reinvia la pagina con la coda di 3a (regola di 3b) e non chiama piu' applyM2Persistence.
+    assert.strictEqual(occurrences, 4, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari, nessun\'altra chiamata (4a: adottaIntentionM2/adottaCriteriaM2 rimosse; retry dalla coda di 3a)');
   });
 
   await test('13: zero UI L3 — nessun riferimento a l3Candidates/evidence/consolidamento nel pannello o nelle azioni pending', () => {
@@ -429,18 +438,36 @@ async function run() {
     assert.match(html, /const inputBloccato=staRispondendo\|\|salvataggioFallito;/);
   });
 
-  await test('25: il retry chiama applyM2Persistence(recipeId,{}), mai runM2', async () => {
+  // 4a: prima «il retry chiama applyM2Persistence(recipeId,{})». Ora reinvia la Ricetta com'e' nella pagina
+  // (stessi identificativi) con la coda di 3a; restano i controlli «mai runM2» e «una sola richiesta».
+  await test('25: il retry reinvia la Ricetta attuale con la coda di 3a, mai runM2, mai una nuova applicazione del turno', async () => {
     const S = makeS([makeRecipe([])]);
-    const { riprovaSalvataggioM2, applyCalls } = makeRiprova(S, async () => ({ ok: true }));
+    const { riprovaSalvataggioM2, applyCalls, saveCalls } = makeRiprova(S, async () => true);
     await riprovaSalvataggioM2('r1');
-    assert.strictEqual(applyCalls.length, 1);
-    assert.deepStrictEqual(applyCalls[0], { recipeId: 'r1', options: {} });
+    assert.strictEqual(saveCalls.length, 1);
+    assert.strictEqual(saveCalls[0], S.recipes[0], 'la Ricetta attuale della pagina');
+    assert.strictEqual(applyCalls.length, 0);
+    assert.doesNotMatch(srcRiprova, /runM2\(/);
+  });
+
+  await test('25b: un salvataggio riuscito che non copre ancora il turno non sblocca MichelinAI', async () => {
+    const S = makeS([makeRecipe([])]);
+    S.m2SaveFailed['v1'] = true;
+    const { riprovaSalvataggioM2, interni } = makeRiprova(S, async () => true);
+    interni.statoSalvataggio('r1').modifiche = 3; interni.statoSalvataggio('r1').salvate = 1;
+    interni._m2NonSalvato['v1'] = { recipeId: 'r1', copre: 3 };
+    await riprovaSalvataggioM2('r1');
+    assert.strictEqual(S.m2SaveFailed['v1'], true, 'risposta positiva che non copre il turno: resta «non salvato»');
+    interni.statoSalvataggio('r1').salvate = 3;
+    await riprovaSalvataggioM2('r1');
+    assert.strictEqual(S.m2SaveFailed['v1'], undefined, 'coperto: sbloccato');
+    assert.strictEqual(interni._m2NonSalvato['v1'], undefined);
   });
 
   await test('26: retry riuscito rimuove il flag m2SaveFailed', async () => {
     const S = makeS([makeRecipe([])]);
     S.m2SaveFailed['v1'] = true;
-    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => ({ ok: true }));
+    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => true);
     await riprovaSalvataggioM2('r1');
     assert.strictEqual(S.m2SaveFailed['v1'], undefined);
   });
@@ -450,7 +477,7 @@ async function run() {
     S.m2SaveFailed['v1'] = true;
     S.m2TurnsByVariant['v1'] = { status: 'loaded', turns: [{ id: 't1', question: 'domanda precedente', response: 'risposta precedente', createdAt: '2026-10-01T00:00:00.000Z', saveState: 'saved' }] };
     const prima = JSON.stringify(S.m2TurnsByVariant);
-    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => ({ ok: true }));
+    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => true);
     await riprovaSalvataggioM2('r1');
     assert.strictEqual(JSON.stringify(S.m2TurnsByVariant), prima);
   });
@@ -458,7 +485,7 @@ async function run() {
   await test('28: dopo un retry riuscito un nuovo invio e\' nuovamente consentito (runM2 tornato chiamabile)', async () => {
     const S = makeS([makeRecipe([])]);
     S.m2SaveFailed['v1'] = true; // stato post-fallimento simulato
-    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => ({ ok: true }));
+    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => true);
     await riprovaSalvataggioM2('r1');
     assert.strictEqual(S.m2SaveFailed['v1'], undefined, 'precondizione: flag rimosso dal retry riuscito');
 
@@ -476,7 +503,7 @@ async function run() {
     S.m2SaveFailed['v1'] = true;
     const rispostaOriginale = { response: 'ok', l2Updates: { applied: ['l2_x'], rejected: [] }, l2New: [], intentionChange: null, criteriaChange: null, l3Candidates: [] };
     S.m2Result['v1'] = rispostaOriginale;
-    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => ({ ok: false, error: 'ancora giu\'' }));
+    const { riprovaSalvataggioM2 } = makeRiprova(S, async () => false);
     await riprovaSalvataggioM2('r1');
     assert.strictEqual(S.m2SaveFailed['v1'], true);
     assert.deepStrictEqual(S.m2Result['v1'], rispostaOriginale);

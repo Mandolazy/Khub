@@ -45,7 +45,10 @@ const srcR = extractFunction('function R(id)');
 const srcCurLab = extractFunction('function curLab(recipe)');
 const srcHasEvidence = extractFunction('function hasNonEmptyEvidence(evidence)');
 const srcRealUid = extractFunction('function uid()');
-const srcApply = extractFunction('async function applyM2Persistence(recipeId, options)');
+const srcApply = extractFunction('async function applyM2Persistence(recipeId, options)')
+  // 4a: un salvataggio non confermato non ripristina piu' la Ricetta (regola di 3b): il turno resta in pagina
+  // ed e' segnato «non salvato» sullo stato di salvataggio di 3a. Codice reale estratto da khub_mvp.html.
+  + require('./_khub-4a-helpers').codice4a(html, 'm2salva', '3a-stato');
 
 // uid() reale di khub_mvp.html, compilata a parte, usata come default nei
 // test — solo il test P inietta un uid deterministico (deve predire l'id
@@ -102,7 +105,8 @@ function withRealBaseline(recipe) {
 }
 
 function makeS(recipes) {
-  return { recipes: recipes, m2Result: {} };
+  // 4a: m2SaveFailed come nello stato reale (S.m2SaveFailed:{}): applyM2Persistence lo segna se il salvataggio non e' confermato.
+  return { recipes: recipes, m2Result: {}, m2SaveFailed: {} };
 }
 
 // Costruisce S.m2Result[variantId] con la STESSA forma reale prodotta da
@@ -288,7 +292,11 @@ async function run() {
     assert.strictEqual(curV(S.recipes[0]).intentionCurrent, null, 'mai applicate da qui');
   });
 
-  await test('K: 4a — salvataggio non riuscito: le osservazioni tornano come prima, l\'intenzione cambiata dallo chef durante il salvataggio resta', async () => {
+  // 4a (decisione della fondatrice, stessa regola del Consulto in 3b): un salvataggio non confermato NON
+  // ripristina piu' la Ricetta. Prima K/L verificavano il ripristino delle osservazioni; ora verificano che il
+  // turno resti nella pagina con gli stessi identificativi e che la scelta dello chef fatta durante il
+  // salvataggio resti (controllo invariato).
+  await test('K: 4a — salvataggio non riuscito: nessun ripristino, l\'osservazione aggiornata resta, l\'intenzione cambiata dallo chef durante il salvataggio resta', async () => {
     const recipe = withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]));
     const S = makeS([recipe]);
     S.m2Result['v1'] = buildM2Result(curV(recipe), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
@@ -301,21 +309,25 @@ async function run() {
     const apply = makeApply(S, save);
     const res = await apply('r1', {});
     assert.strictEqual(res.ok, false);
-    assert.strictEqual(findL2(S.recipes[0], 'l2_open').operationalState, 'open', 'osservazione ripristinata');
+    assert.strictEqual(res.nonSalvato, true);
+    assert.strictEqual(S.m2SaveFailed.v1, true, 'MichelinAI resta bloccata finche\' il turno non e\' salvato');
+    assert.strictEqual(findL2(S.recipes[0], 'l2_open').operationalState, 'affected', 'nessun ripristino: l\'aggiornamento resta in pagina');
     assert.deepStrictEqual(curV(S.recipes[0]).intentionCurrent, scelta, 'vince l\'ultima scelta dello chef');
     assert.deepStrictEqual(curV(S.recipes[0]).intentionInitial, DICH_4A);
   });
 
-  await test('L: 4a — stessa regola per i criteri; senza modifiche durante il salvataggio il ripristino resta identico al precedente', async () => {
-    const recipe = withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]));
-    curV(recipe).criteriaCurrent = DICH_4A;
-    const originale = JSON.parse(JSON.stringify(recipe));
-    const S = makeS([recipe]);
-    S.m2Result['v1'] = buildM2Result(curV(recipe), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
-    const apply = makeApply(S, makeSave(false));
-    const res = await apply('r1', {});
+  await test('L: 4a — stessa regola per i criteri; senza modifiche durante il salvataggio la pagina e\' identica a quella di un salvataggio riuscito', async () => {
+    const crea = () => { const r = withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })])); curV(r).criteriaCurrent = DICH_4A; return r; };
+    const ids = ['l2_fisso_1'];
+    const uidFisso = () => ids[0].slice(3);
+    const S = makeS([crea()]);
+    S.m2Result['v1'] = buildM2Result(curV(S.recipes[0]), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }], l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }] });
+    const Sok = makeS([crea()]);
+    Sok.m2Result['v1'] = buildM2Result(curV(Sok.recipes[0]), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }], l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }] });
+    const res = await makeApply(S, makeSave(false), uidFisso)('r1', {});
+    await makeApply(Sok, makeSave(true), uidFisso)('r1', {});
     assert.strictEqual(res.ok, false);
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), originale);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), JSON.parse(JSON.stringify(Sok.recipes[0])), 'stessa pagina di un salvataggio riuscito');
     const S2 = makeS([withRealBaseline(makeRecipe([makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' })]))]);
     S2.m2Result['v1'] = buildM2Result(curV(S2.recipes[0]), { l2Updates: [{ id: 'l2_open', operational_state: 'affected' }] });
     const apply2 = makeApply(S2, async () => { S2.recipes = S2.recipes.map(r => Object.assign({}, r, { labVersions: r.labVersions.map(lv => Object.assign({}, lv, { criteriaCurrent: DICH_4A })) })); return false; });
@@ -426,22 +438,37 @@ async function run() {
     assert.strictEqual(save.calls.length, 1);
   });
 
-  await test('S: save failure -> rollback locale completo', async () => {
+  // 4a: prima «rollback locale completo». Ora (regola di 3b) nessun ripristino: il turno resta in pagina con
+  // gli stessi identificativi, le modifiche dello chef fatte durante il salvataggio restano, le proposte che
+  // aspettano un gesto dello chef restano in coda; le parti gia' in pagina non tornano in coda (nessun duplicato).
+  await test('S: save failure -> nessun ripristino: turno in pagina, modifiche dello chef conservate, nulla da ricreare', async () => {
     const originalL2 = makeL2({ id: 'l2_open', decisionState: 'probable', operationalState: 'open' });
     const recipe = withRealBaseline(makeRecipe([originalL2]));
-    const originalSnapshot = JSON.parse(JSON.stringify(recipe));
     const S = makeS([recipe]);
+    const p1 = proposta('intenzione');
     S.m2Result['v1'] = buildM2Result(curV(recipe), {
       l2Updates: [{ id: 'l2_open', operational_state: 'affected' }],
       l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }],
-      dichiarazioniProposte: [proposta('intenzione')],
+      dichiarazioniProposte: [p1],
     });
-    const apply = makeApply(S, makeSave(false)); // save fallisce
-    const res = await apply('r1', {});
+    const save = async () => { // lo chef cambia le porzioni mentre il salvataggio e' in corso
+      S.recipes = S.recipes.map(r => Object.assign({}, r, { labVersions: r.labVersions.map(lv => Object.assign({}, lv, { portionsCount: 12 })) }));
+      return false;
+    };
+    const res = await makeApply(S, save)('r1', {});
     assert.strictEqual(res.ok, false);
     assert.ok(res.error);
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), originalSnapshot, 'stato locale ripristinato identico al precedente');
-    assert.ok(S.m2Result['v1'], 'm2Result NON consumato: resta disponibile per un nuovo tentativo');
+    const v = curV(S.recipes[0]);
+    assert.strictEqual(v.portionsCount, 12, 'modifica dello chef conservata');
+    assert.strictEqual(findL2(S.recipes[0], 'l2_open').operationalState, 'affected');
+    assert.strictEqual(v.l2Items.length, 2, 'osservazione nuova in pagina');
+    assert.deepStrictEqual(res.l2Created, [v.l2Items[1].id]);
+    assert.deepStrictEqual(S.m2Result['v1'].l2New, [], 'non torna in coda: nessuna ricreazione con un nuovo identificativo');
+    assert.deepStrictEqual(S.m2Result['v1'].dichiarazioniProposte, [p1], 'proposta in attesa dello chef conservata');
+    const res2 = await makeApply(S, makeSave(true))('r1', {}); // eventuale nuova applicazione: niente da ricreare
+    assert.strictEqual(res2.ok, true);
+    assert.deepStrictEqual(res2.l2Created, []);
+    assert.strictEqual(curV(S.recipes[0]).l2Items.length, 2, 'nessun duplicato');
   });
 
   await test('T: successful apply consuma m2Result (contro doppia applicazione)', async () => {
@@ -479,9 +506,12 @@ async function run() {
     // confermaNuovoM2) e dal retry dedicato riprovaSalvataggioM2 (edge case
     // save-failed) — mai un "conferma tutto" globale, mai una chiamata
     // diretta da un onclick. 4a: adottaIntentionM2/adottaCriteriaM2 rimosse
-    // (intenzioni e criteri non passano piu' da applyM2Persistence).
+    // (intenzioni e criteri non passano piu' da applyM2Persistence); il retry
+    // riprovaSalvataggioM2 reinvia la pagina con la coda di 3a (regola di 3b),
+    // senza riapplicare il turno.
     const occurrences = (html.match(/applyM2Persistence\(/g) || []).length;
-    assert.strictEqual(occurrences, 5, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari + riprovaSalvataggioM2 (retry)');
+    assert.strictEqual(occurrences, 4, 'definizione + inviaMichelinAI (auto-apply) + 2 azioni chef granulari');
+    assert.doesNotMatch(extractFunction('async function riprovaSalvataggioM2(recipeId)'), /applyM2Persistence\(|runM2\(/, 'il retry non riapplica il turno e non chiama l\'AI');
     assert.doesNotMatch(html, /onclick="[^"]*applyM2Persistence/, 'mai chiamata direttamente da un onclick: sempre tramite una delle funzioni-azione dedicate');
   });
 
@@ -636,15 +666,17 @@ async function run() {
     assert.strictEqual(S.m2Result['v1'], undefined);
   });
 
-  await test('Z9: 4a — salvataggio non riuscito: le proposte restano identiche (nuovo tentativo possibile), nessuna applicata', async () => {
+  // 4a: prima «le proposte restano identiche» con m2Result intatto; il controllo resta sulle proposte (in
+  // coda, identiche, non applicate), ora che il resto del turno e' gia' nella pagina.
+  await test('Z9: 4a — salvataggio non riuscito: le proposte restano identiche in coda, nessuna applicata', async () => {
     const recipe = withRealBaseline(makeRecipe([]));
     const S = makeS([recipe]);
     S.m2Result['v1'] = buildM2Result(curV(recipe), { dichiarazioniProposte: [proposta('Senza grumi', 'criterio')] });
-    const prima = JSON.parse(JSON.stringify(S.m2Result['v1']));
+    const prima = JSON.parse(JSON.stringify(S.m2Result['v1'].dichiarazioniProposte));
     const apply = makeApply(S, makeSave(false));
     const res = await apply('r1', {});
     assert.strictEqual(res.ok, false);
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'])), prima);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'].dichiarazioniProposte)), prima);
     assert.strictEqual(curV(S.recipes[0]).criteriaCurrent, null);
   });
 
@@ -786,22 +818,29 @@ async function run() {
     assert.strictEqual(S.recipes[0].l3Items.filter(x => x.originL2ItemId === 'l2_confirmed').length, 1, 'un solo L3 persistito per quell\'origin');
   });
 
-  await test('Z19: save failure lascia m2Result IDENTICO (nessun pruning parziale)', async () => {
-    const l2 = makeL2({ id: 'l2_probable', decisionState: 'probable', operationalState: 'open' });
-    const recipe = withRealBaseline(makeRecipe([l2]));
-    const S = makeS([recipe]);
-    const m2ResultOriginal = buildM2Result(curV(recipe), {
-      l2Updates: [{ id: 'l2_probable', decision_state: 'confirmed' }],
-      l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }],
-      dichiarazioniProposte: [proposta('intenzione')],
-    });
-    S.m2Result['v1'] = m2ResultOriginal;
-    const snapshotBefore = JSON.parse(JSON.stringify(m2ResultOriginal));
-    const apply = makeApply(S, makeSave(false)); // save fallisce
-    const res = await apply('r1', { confirmExistingL2Ids: ['l2_probable'] });
+  // 4a: prima «m2Result IDENTICO, nessun pruning» (il turno veniva annullato e riapplicato, con identificativi
+  // nuovi). Ora il turno resta in pagina: la coda si riduce esattamente come dopo un salvataggio riuscito, cosi'
+  // nulla di gia' applicato puo' essere riapplicato (nessun duplicato), e cio' che aspetta lo chef resta.
+  await test('Z19: save failure: la coda del turno e la pagina sono le stesse di un salvataggio riuscito', async () => {
+    const crea = () => {
+      const l2 = makeL2({ id: 'l2_probable', decisionState: 'probable', operationalState: 'open' });
+      const recipe = withRealBaseline(makeRecipe([l2]));
+      const S = makeS([recipe]);
+      S.m2Result['v1'] = buildM2Result(curV(recipe), {
+        l2Updates: [{ id: 'l2_probable', decision_state: 'confirmed' }],
+        l2New: [{ operational_state: 'open', decision_state: 'probable', content: { text: 'nuova' } }],
+        dichiarazioniProposte: [proposta('intenzione')],
+      });
+      return S;
+    };
+    const uidFisso = () => 'fisso';
+    const S = crea(), Sok = crea();
+    const res = await makeApply(S, makeSave(false), uidFisso)('r1', { confirmExistingL2Ids: ['l2_probable'] });
+    await makeApply(Sok, makeSave(true), uidFisso)('r1', { confirmExistingL2Ids: ['l2_probable'] });
     assert.strictEqual(res.ok, false);
-    assert.ok(S.m2Result['v1'], 'm2Result non eliminato su save failure');
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'])), snapshotBefore, 'm2Result identico: nessun pruning senza persistenza riuscita');
+    assert.strictEqual(findL2(S.recipes[0], 'l2_probable').decisionState, 'confirmed', 'la conferma dello chef resta in pagina');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.m2Result['v1'])), JSON.parse(JSON.stringify(Sok.m2Result['v1'])));
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(S.recipes[0])), JSON.parse(JSON.stringify(Sok.recipes[0])));
   });
 
   await test('Z20: il pruning non muta gli oggetti proposta grezzi rimasti pending', async () => {
